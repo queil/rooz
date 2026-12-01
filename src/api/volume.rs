@@ -42,13 +42,14 @@ fn stage_path(file_name: &str) -> Result<String, AnyError> {
 // A path a container left behind - a file, a symlink or a directory - is replaced, never written
 // through, unless the file is to be kept and something is already there. `dirs`, below the root
 // and parents first, are made when nothing is at their path, before the root is handed over: what
-// the engine would make there for a nested mount point is then the owner's. A private file kept as
-// it was is closed to all but its owner all the same.
+// the engine would make there for a nested mount point is then the owner's. A file kept as it was
+// goes back to `owner` all the same, and a private one is closed to all but its owner.
 fn copy_files_script(
     root_dir: &str,
     stage_dir: &str,
     files: &[(&str, bool, bool)],
     chown_uid: Option<i32>,
+    owner: i32,
     dirs: &[String],
 ) -> String {
     let mut lines = vec!["set -e".to_string()];
@@ -61,7 +62,16 @@ fn copy_files_script(
         ));
     }
     if let Some(uid) = chown_uid {
-        lines.push(format!("chown -R {}:{} {}", uid, uid, sh::quote(root_dir)));
+        // a volume of files holds the files of containers of different owners, each its own
+        // container's: only its root is handed over
+        let recursive = if files.is_empty() { "-R " } else { "" };
+        lines.push(format!(
+            "chown {}{}:{} {}",
+            recursive,
+            uid,
+            uid,
+            sh::quote(root_dir)
+        ));
     }
     for (name, keep_existing, private) in files {
         let src = sh::quote(&format!("{}/{}", stage_dir, name));
@@ -75,6 +85,15 @@ fn copy_files_script(
         } else {
             format!("rm -rf {d}\ncp -p {s} {d}", d = dest, s = src)
         });
+        if *keep_existing {
+            // a file store is shared by containers of different owners, and an older rooz handed
+            // all of it to whichever was populated last
+            lines.push(format!(
+                "[ -L {d} ] || [ ! -f {d} ] || chown {o}:{o} {d}",
+                d = dest,
+                o = owner
+            ));
+        }
         if *private && *keep_existing {
             lines.push(format!(
                 "[ -L {d} ] || [ ! -f {d} ] || chmod go-rwx {d}",
@@ -811,6 +830,7 @@ impl<'a> VolumeApi<'a> {
                 &format!("/{}", STAGE_DIR),
                 &files,
                 chown_uid,
+                uid.unwrap_or(constants::ROOT_UID_INT),
                 dirs,
             ),
         ));
@@ -1237,6 +1257,7 @@ mod tests {
                 ("key", true, true),
             ],
             None,
+            std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(&root).unwrap()) as i32,
             &[],
         );
         let status = std::process::Command::new("sh")

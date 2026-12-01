@@ -227,7 +227,7 @@ impl<'a> WorkspaceApi<'a> {
                     run_all_steps,
                 );
                 if !install_steps.is_empty() {
-                    let runtime_image = format!("localhost/rooz/{}/{}", workspace_key, name);
+                    let runtime_image = runtime_image(workspace_key, name);
                     let base_image = self.api.image.ensure(&s.image, pull_image).await?;
                     let key = build_key(
                         &base_image.id,
@@ -236,35 +236,10 @@ impl<'a> WorkspaceApi<'a> {
                         &s.command,
                         &s.args,
                     );
-                    let runtime_image_labels = Labels::from(&[
-                        Labels::workspace(workspace_key),
-                        Labels::role(labels::SIDECAR_RUNTIME_ROLE),
-                        Labels::container(name),
-                        Labels::build_key(&key),
-                    ]);
-
-                    // The tag is predictable and the image namespace is shared with every user of the
-                    // engine, so the name is no evidence of what carries it - and neither are labels,
-                    // which anyone tagging an image can write too. What rooz can rely on is the image
-                    // id it recorded on this sidecar's container when it created it: an id is the
-                    // image's content and cannot be pointed elsewhere. No recorded id (a new
-                    // workspace, a removed container, a workspace from an older rooz) means the
-                    // install stage runs again and the tag is rebuilt over. 'update' removes the
-                    // containers first, so it passes on the ids it read from them. The build key
-                    // label then decides whether that image still matches the config.
-                    let mut image_id = match self.api.container.labels_of(&container_name).await? {
-                        Some(found) if labels.is_subset_of(&found) => {
-                            found.get(labels::RUNTIME_IMAGE).cloned()
-                        }
-                        _ => None,
-                    }
-                    .or_else(|| recorded_images.and_then(|r| r.get(name.as_str()).cloned()));
-
-                    if let Some(id) = &image_id
-                        && !self.api.image.is_pinned(id, &runtime_image_labels).await?
-                    {
-                        image_id = None;
-                    }
+                    let runtime_image_labels = runtime_image_labels(workspace_key, name, &key);
+                    let mut image_id = self
+                        .reusable_runtime_image(workspace_key, name, &key, recorded_images)
+                        .await?;
                     if image_id.is_some() {
                         live::install_reused(name);
                     }
@@ -388,6 +363,64 @@ impl<'a> WorkspaceApi<'a> {
     }
 }
 
+impl<'a> WorkspaceApi<'a> {
+    // The tag is predictable and the image namespace is shared with every user of the engine, so
+    // the name is no evidence of what carries it - and neither are labels, which anyone tagging an
+    // image can write too. What rooz can rely on is the image id it recorded on this sidecar's
+    // container when it created it: an id is the image's content and cannot be pointed elsewhere.
+    // No recorded id (a new workspace, a removed container, a workspace from an older rooz) means
+    // the install stage runs again and the tag is rebuilt over. 'update' removes the containers
+    // first, so it passes on the ids it read from them. The build key label then decides whether
+    // that image still matches the config.
+    pub async fn reusable_runtime_image(
+        &self,
+        workspace_key: &str,
+        name: &str,
+        key: &str,
+        recorded_images: Option<&HashMap<String, String>>,
+    ) -> Result<Option<String>, AnyError> {
+        let container_name = constants::sidecar_container(workspace_key, name);
+        let expected = Labels::from(&[
+            Labels::workspace(workspace_key),
+            Labels::container(name),
+            Labels::role(labels::SIDECAR_ROLE),
+        ]);
+        let image_id = match self.api.container.labels_of(&container_name).await? {
+            Some(found) if expected.is_subset_of(&found) => {
+                found.get(labels::RUNTIME_IMAGE).cloned()
+            }
+            _ => None,
+        }
+        .or_else(|| recorded_images.and_then(|r| r.get(name).cloned()));
+        Ok(match image_id {
+            Some(id)
+                if self
+                    .api
+                    .image
+                    .is_pinned(&id, &runtime_image_labels(workspace_key, name, key))
+                    .await? =>
+            {
+                Some(id)
+            }
+            _ => None,
+        })
+    }
+}
+
+// What the runtime image rooz builds for a sidecar carries: `key` says what it was built from
+fn runtime_image_labels(workspace_key: &str, name: &str, key: &str) -> Labels {
+    Labels::from(&[
+        Labels::workspace(workspace_key),
+        Labels::role(labels::SIDECAR_RUNTIME_ROLE),
+        Labels::container(name),
+        Labels::build_key(key),
+    ])
+}
+
+pub fn runtime_image(workspace_key: &str, name: &str) -> String {
+    format!("localhost/rooz/{}/{}", workspace_key, name)
+}
+
 // Steps with their skip_if dropped when every one of them has to run.
 pub fn run_all(steps: Vec<ResolvedStep>, all: bool) -> Vec<ResolvedStep> {
     match all {
@@ -400,7 +433,7 @@ pub fn run_all(steps: Vec<ResolvedStep>, all: bool) -> Vec<ResolvedStep> {
 }
 
 // What a built sidecar image depends on: a change to any of these builds it again.
-fn build_key(
+pub fn build_key(
     base_image_id: &str,
     uid: &str,
     steps: &[ResolvedStep],
