@@ -1245,6 +1245,18 @@ mod tests {
         // a private file an older rooz wrote open to all
         std::fs::write(root.join("key"), "old-key").unwrap();
         std::fs::set_permissions(root.join("key"), PermissionsExt::from_mode(0o644)).unwrap();
+        // handing a file to another owner takes root: the calls are recorded instead
+        let bin = base.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(
+            bin.join("chown"),
+            format!(
+                "#!/bin/sh\necho \"$@\" >> {}\n",
+                base.join("chowns").display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(bin.join("chown"), PermissionsExt::from_mode(0o755)).unwrap();
 
         let script = super::copy_files_script(
             root.to_str().unwrap(),
@@ -1257,11 +1269,15 @@ mod tests {
                 ("key", true, true),
             ],
             None,
-            std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(&root).unwrap()) as i32,
+            4242,
             &[],
         );
         let status = std::process::Command::new("sh")
             .args(["-c", &script])
+            .env(
+                "PATH",
+                format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
+            )
             .status()
             .unwrap();
         let read = |p: &std::path::Path| std::fs::read_to_string(p).unwrap();
@@ -1279,9 +1295,19 @@ mod tests {
                 .mode()
                 & 0o777,
         );
+        let chowns = read(&base.join("chowns"));
         std::fs::remove_dir_all(&base).unwrap();
 
         assert!(status.success());
+        // a file kept as it was goes back to its owner; a replaced one comes with its owner
+        let r = root.display();
+        assert_eq!(
+            chowns,
+            format!(
+                "4242:4242 {r}/kept\n4242:4242 {r}/fresh\n4242:4242 {r}/key\n",
+                r = r
+            )
+        );
         assert_eq!(
             results,
             (
