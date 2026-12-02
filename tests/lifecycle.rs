@@ -305,8 +305,9 @@ async fn dry_run_reports_and_changes_nothing() {
     let key = unique_key("lc-dry");
     let cfg_path = harness::write_cfg(
         &key,
-        "image: alpine:latest\nenv:\n  TOKEN: hush-MARKER\ninstall:\n  00-a:\n    run: echo plaintext-MARKER\n    root: true\nsidecars:\n  side:\n    image: alpine:latest\n",
+        "image: alpine:latest\nenv:\n  TOKEN: hush-MARKER\ninstall:\n  00-a:\n    run: echo plaintext-MARKER\n    root: true\nsidecars:\n  side:\n    image: alpine:3\n    install:\n      00-s:\n        run: touch /tmp/s\n",
     );
+    let side_image = format!("image     localhost/rooz/{}/side", key);
 
     env.rooz()
         .args(["system", "init", "--force"])
@@ -324,6 +325,9 @@ async fn dry_run_reports_and_changes_nothing() {
         "create   sidecar   side",
         "create   network",
         "run      install   00-a  root",
+        // the sidecar's own image, and the image its install steps build
+        "image     alpine:3",
+        &format!("build    {}", side_image),
         "Dry run: nothing was changed.",
     ] {
         assert!(
@@ -357,7 +361,28 @@ async fn dry_run_reports_and_changes_nothing() {
     let stdout = String::from_utf8_lossy(&out.get_output().stdout).to_string();
     assert!(stdout.contains("remove   container"), "{}", stdout);
     assert!(stdout.contains("reuse    volume"), "{}", stdout);
+    assert!(stdout.contains("pull     image     alpine:3"), "{}", stdout);
+    assert!(
+        stdout.contains(&format!(
+            "reuse    {}  unless the pull brings a new base image",
+            side_image
+        )),
+        "{}",
+        stdout
+    );
     assert!(!env.containers_by_workspace(&key).await.is_empty());
+    for (flag, expected) in [
+        ("--no-pull", format!("reuse    {}\n", side_image)),
+        ("--rebuild", format!("build    {}  rebuild", side_image)),
+    ] {
+        let out = env
+            .rooz()
+            .args(["update", &key, "--dry-run", flag])
+            .assert()
+            .success();
+        let stdout = String::from_utf8_lossy(&out.get_output().stdout).to_string();
+        assert!(stdout.contains(&expected), "{}: {}", flag, stdout);
+    }
 
     harness::cleanup(&env, &key, &cfg_path);
 }

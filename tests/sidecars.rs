@@ -1,6 +1,6 @@
 mod harness;
 
-use harness::{TestEnv, pinned_consent, unique_key, write_cfg};
+use harness::{TestEnv, cleanup, pinned_consent, unique_key, write_cfg};
 use std::{fs, io::Write};
 
 fn sidecar_cfg(key: &str) -> (String, String) {
@@ -731,6 +731,89 @@ async fn vpn_sidecar_gets_net_admin_and_tun() {
 
     env.rooz().args(["rm", &key, "--force"]).assert().success();
     let _ = fs::remove_file(&cfg_path);
+}
+
+// joey says it listens once it has read its config and CA
+async fn proxy_started(env: &TestEnv, key: &str) {
+    let mut logs = String::new();
+    for _ in 0..50 {
+        let out = env
+            .rooz()
+            .args(["logs", key, "-c", "a-egress"])
+            .output()
+            .unwrap();
+        logs = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        if logs.contains("listening") {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("the proxy did not start: {}", logs);
+}
+
+// The inline files of every container share one volume, and each file belongs to its own
+// container: the proxy reads its 600 config and CA key whoever else has files there. A kept file
+// an older rooz handed to another container goes back to its own on update.
+#[tokio::test]
+async fn each_inline_file_belongs_to_its_own_container() {
+    let Some(env) = TestEnv::from_env() else {
+        return;
+    };
+    let key = unique_key("sc-owners");
+    let cfg_path = write_cfg(
+        &key,
+        "image: alpine:latest\nmounts:\n  ~/.w: {content: w}\nsidecars:\n  a:\n    image: alpine:latest\n    uid: 1001\n    command: [sleep]\n    args: [infinity]\n    mounts:\n      /etc/a.conf: {content: a}\n    egress:\n      allow: [allowed.test]\n      inject:\n        - host: api.example.test\n          rules:\n            - set: {authorization: Bearer t0ken}\n  b:\n    image: alpine:latest\n    uid: 1002\n    command: [sleep]\n    args: [infinity]\n    mounts:\n      /etc/b.conf: {content: b}\n",
+    );
+    env.rooz()
+        .args(["system", "init", "--force"])
+        .assert()
+        .success();
+    env.rooz()
+        .args(["new", &key, "--config", &cfg_path])
+        .assert()
+        .success();
+
+    let inline = format!("rooz_{}_inline", key);
+    let owners = || async {
+        let mut got = vec![];
+        for file in [
+            "---w",
+            "_a_-etc-a-conf",
+            "_b_-etc-b-conf",
+            "_a-egress_-etc-joey-egress-json",
+            "_a-egress_-etc-joey-ca-key",
+        ] {
+            got.push(format!("{} {}", file, env.volume_stat(&inline, file).await));
+        }
+        got
+    };
+    let expected = vec![
+        "---w 644 1000",
+        "_a_-etc-a-conf 644 1001",
+        "_b_-etc-b-conf 644 1002",
+        "_a-egress_-etc-joey-egress-json 600 65532",
+        "_a-egress_-etc-joey-ca-key 600 65532",
+    ];
+    assert_eq!(owners().await, expected);
+    proxy_started(&env, &key).await;
+
+    // the CA key is kept across updates: one left to another container is handed back
+    env.run_in_volume(
+        "alpine:latest",
+        &inline,
+        "chown 1001:1001 /mnt/_a-egress_-etc-joey-ca-key",
+    )
+    .await;
+    env.rooz().args(["update", &key]).assert().success();
+    assert_eq!(owners().await, expected);
+    env.rooz().args(["start", &key]).assert().success();
+    proxy_started(&env, &key).await;
+
+    cleanup(&env, &key, &cfg_path);
 }
 
 // The proxy image: the released one rooz pins, or ROOZ_EGRESS_IMAGE for a joey build not released

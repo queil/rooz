@@ -392,7 +392,7 @@ impl<'a> ImageApi<'a> {
 
 // What a pull could bring a newer version of: not a local build, and not a reference pinned by
 // digest, whose content cannot change.
-fn refreshable(image: &str) -> bool {
+pub fn refreshable(image: &str) -> bool {
     !image.starts_with("localhost/") && !image.contains("@sha256:")
 }
 

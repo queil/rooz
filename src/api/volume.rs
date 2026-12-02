@@ -42,13 +42,14 @@ fn stage_path(file_name: &str) -> Result<String, AnyError> {
 // A path a container left behind - a file, a symlink or a directory - is replaced, never written
 // through, unless the file is to be kept and something is already there. `dirs`, below the root
 // and parents first, are made when nothing is at their path, before the root is handed over: what
-// the engine would make there for a nested mount point is then the owner's. A private file kept as
-// it was is closed to all but its owner all the same.
+// the engine would make there for a nested mount point is then the owner's. A file kept as it was
+// goes back to `owner` all the same, and a private one is closed to all but its owner.
 fn copy_files_script(
     root_dir: &str,
     stage_dir: &str,
     files: &[(&str, bool, bool)],
     chown_uid: Option<i32>,
+    owner: i32,
     dirs: &[String],
 ) -> String {
     let mut lines = vec!["set -e".to_string()];
@@ -61,7 +62,16 @@ fn copy_files_script(
         ));
     }
     if let Some(uid) = chown_uid {
-        lines.push(format!("chown -R {}:{} {}", uid, uid, sh::quote(root_dir)));
+        // a volume of files holds the files of containers of different owners, each its own
+        // container's: only its root is handed over
+        let recursive = if files.is_empty() { "-R " } else { "" };
+        lines.push(format!(
+            "chown {}{}:{} {}",
+            recursive,
+            uid,
+            uid,
+            sh::quote(root_dir)
+        ));
     }
     for (name, keep_existing, private) in files {
         let src = sh::quote(&format!("{}/{}", stage_dir, name));
@@ -75,6 +85,15 @@ fn copy_files_script(
         } else {
             format!("rm -rf {d}\ncp -p {s} {d}", d = dest, s = src)
         });
+        if *keep_existing {
+            // a file store is shared by containers of different owners, and an older rooz handed
+            // all of it to whichever was populated last
+            lines.push(format!(
+                "[ -L {d} ] || [ ! -f {d} ] || chown {o}:{o} {d}",
+                d = dest,
+                o = owner
+            ));
+        }
         if *private && *keep_existing {
             lines.push(format!(
                 "[ -L {d} ] || [ ! -f {d} ] || chmod go-rwx {d}",
@@ -811,6 +830,7 @@ impl<'a> VolumeApi<'a> {
                 &format!("/{}", STAGE_DIR),
                 &files,
                 chown_uid,
+                uid.unwrap_or(constants::ROOT_UID_INT),
                 dirs,
             ),
         ));
@@ -1225,6 +1245,18 @@ mod tests {
         // a private file an older rooz wrote open to all
         std::fs::write(root.join("key"), "old-key").unwrap();
         std::fs::set_permissions(root.join("key"), PermissionsExt::from_mode(0o644)).unwrap();
+        // handing a file to another owner takes root: the calls are recorded instead
+        let bin = base.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(
+            bin.join("chown"),
+            format!(
+                "#!/bin/sh\necho \"$@\" >> {}\n",
+                base.join("chowns").display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(bin.join("chown"), PermissionsExt::from_mode(0o755)).unwrap();
 
         let script = super::copy_files_script(
             root.to_str().unwrap(),
@@ -1237,10 +1269,15 @@ mod tests {
                 ("key", true, true),
             ],
             None,
+            4242,
             &[],
         );
         let status = std::process::Command::new("sh")
             .args(["-c", &script])
+            .env(
+                "PATH",
+                format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
+            )
             .status()
             .unwrap();
         let read = |p: &std::path::Path| std::fs::read_to_string(p).unwrap();
@@ -1258,9 +1295,19 @@ mod tests {
                 .mode()
                 & 0o777,
         );
+        let chowns = read(&base.join("chowns"));
         std::fs::remove_dir_all(&base).unwrap();
 
         assert!(status.success());
+        // a file kept as it was goes back to its owner; a replaced one comes with its owner
+        let r = root.display();
+        assert_eq!(
+            chowns,
+            format!(
+                "4242:4242 {r}/kept\n4242:4242 {r}/fresh\n4242:4242 {r}/key\n",
+                r = r
+            )
+        );
         assert_eq!(
             results,
             (

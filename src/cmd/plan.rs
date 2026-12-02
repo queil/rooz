@@ -4,8 +4,14 @@ use bollard::errors::Error::DockerResponseServerError;
 use bollard_stubs::query_parameters::InspectNetworkOptions;
 
 use crate::{
-    api::{VolumeApi, WorkspaceApi},
-    config::{config::ResolvedStep, runtime::RuntimeConfig},
+    api::{
+        VolumeApi, WorkspaceApi, image,
+        sidecar::{build_key, run_all, runtime_image},
+    },
+    config::{
+        config::ResolvedStep,
+        runtime::{RoozSidecarRuntime, RuntimeConfig},
+    },
     constants,
     model::{types::AnyError, volume::RoozVolume},
     util::labels::Labels,
@@ -14,7 +20,7 @@ use crate::{
 #[derive(Debug, Clone)]
 pub enum PlanMode {
     New,
-    Update { purge: bool },
+    Update { purge: bool, rebuild: bool },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -77,6 +83,60 @@ fn steps_summary(steps: &[ResolvedStep]) -> String {
 }
 
 impl<'a> WorkspaceApi<'a> {
+    // Whether the sidecar's install steps run again, building its image, or the image built
+    // before is reused - decided as 'ensure_sidecars' decides it, from the base image as it is now
+    async fn plan_runtime_image(
+        &self,
+        workspace_key: &str,
+        name: &str,
+        sidecar: &RoozSidecarRuntime,
+        mode: &PlanMode,
+        pull_image: bool,
+    ) -> Result<(&'static str, String), AnyError> {
+        let rebuild = match mode {
+            PlanMode::Update { purge: true, .. } => return Ok(("build", "purge".into())),
+            PlanMode::Update { rebuild, .. } => *rebuild,
+            PlanMode::New => false,
+        };
+        if rebuild {
+            return Ok(("build", "rebuild, every step runs".into()));
+        }
+        let Ok(base) = self.api.client.inspect_image(&sidecar.image).await else {
+            return Ok(("build", "base image not present".into()));
+        };
+        let steps = run_all(
+            sidecar
+                .install
+                .as_ref()
+                .map(|i| i.resolved())
+                .unwrap_or_default(),
+            false,
+        );
+        let uid = sidecar
+            .uid
+            .map(|x| x.to_string())
+            .unwrap_or(constants::ROOT_UID.to_string());
+        let key = build_key(
+            &base.id.unwrap_or_default(),
+            &uid,
+            &steps,
+            &sidecar.command,
+            &sidecar.args,
+        );
+        Ok(
+            match self
+                .reusable_runtime_image(workspace_key, name, &key, None)
+                .await?
+            {
+                Some(_) if pull_image && image::refreshable(&sidecar.image) => {
+                    ("reuse", "unless the pull brings a new base image".into())
+                }
+                Some(_) => ("reuse", "".into()),
+                None => ("build", "none built from this base image and config".into()),
+            },
+        )
+    }
+
     async fn network_exists(&self, name: &str) -> Result<bool, AnyError> {
         match self
             .api
@@ -110,7 +170,7 @@ impl<'a> WorkspaceApi<'a> {
         };
 
         let mut purged = Vec::<String>::new();
-        if let PlanMode::Update { purge } = mode {
+        if let PlanMode::Update { purge, .. } = mode {
             let ws_labels = Labels::from(&[Labels::workspace(workspace_key)]);
             for c in self.api.container.get_all(&ws_labels).await? {
                 let name = c
@@ -138,17 +198,32 @@ impl<'a> WorkspaceApi<'a> {
             }
         }
 
-        let present = self.api.image.exists(&cfg.image).await?;
-        plan.push(
-            if pull_image || !present {
-                "pull"
-            } else {
-                "present"
-            },
-            "image",
-            &cfg_masked.image,
-            "".into(),
-        );
+        // the work image, then the sidecars' each once: what the run would pull
+        let mut images = vec![(&cfg.image, &cfg_masked.image)];
+        let mut sidecar_names = cfg.sidecars.keys().collect::<Vec<_>>();
+        sidecar_names.sort();
+        for name in &sidecar_names {
+            let image = (
+                &cfg.sidecars[*name].image,
+                &cfg_masked.sidecars[*name].image,
+            );
+            if !images.iter().any(|(i, _)| *i == image.0) {
+                images.push(image);
+            }
+        }
+        for (image, shown) in images {
+            let pulled = pull_image && image::refreshable(image);
+            plan.push(
+                if pulled || !self.api.image.exists(image).await? {
+                    "pull"
+                } else {
+                    "present"
+                },
+                "image",
+                shown,
+                "".into(),
+            );
+        }
 
         let mut volumes =
             VolumeApi::create_volume_specs(workspace_key, &cfg.data, &cfg.all_mounts(), true)?
@@ -225,6 +300,12 @@ impl<'a> WorkspaceApi<'a> {
                 detail.push(format!("install: {}", steps_summary(&steps)));
             }
             plan.push("create", "sidecar", name, detail.join(" "));
+            if !steps.is_empty() {
+                let (action, why) = self
+                    .plan_runtime_image(workspace_key, name, &cfg.sidecars[name], mode, pull_image)
+                    .await?;
+                plan.push(action, "image", &runtime_image(workspace_key, name), why);
+            }
         }
 
         let mut detail = vec![

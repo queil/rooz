@@ -8,6 +8,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases before 0.159.0 predate this
 file - see the git history.
 
+## [Unreleased]
+
+### Fixed
+
+- A sidecar with a `uid` no longer takes over the other containers' inline files: populating it
+  handed the whole shared inline volume to it, so an egress proxy could find its `600` config
+  and CA key unreadable (`Permission denied`), depending on the order the sidecars were set up in.
+  Each file now belongs to its own container, and `rooz update` hands back the ones kept as they
+  were.
+
+### Changed
+
+- `--dry-run` lists every image a run pulls, the sidecars' too, and for a sidecar with install
+  steps whether its image is reused or built again, and why.
+
 ## [0.177.1] - 2026-11-10
 
 ### Fixed

@@ -77,12 +77,14 @@ impl<'a> WorkspaceApi<'a> {
                 .plan_new(
                     workspace_key,
                     &WorkParams {
-                        pull_image: !no_pull,
+                        // what the update pulls
+                        pull_image: !(no_pull || interactive),
                         ..params
                     },
                     config_source,
                     PlanMode::Update {
                         purge: matches!(mode, UpdateMode::Purge),
+                        rebuild: rebuild_images,
                     },
                 )
                 .await?;
@@ -103,6 +105,7 @@ impl<'a> WorkspaceApi<'a> {
             config_source.clone(),
             PlanMode::Update {
                 purge: matches!(mode, UpdateMode::Purge),
+                rebuild: rebuild_images,
             },
         )
         .await?;
