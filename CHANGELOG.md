@@ -8,7 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases before 0.159.0 predate this
 file - see the git history.
 
-## [Unreleased]
+## [0.178.0] - 2026-12-10
 
 ### Added
 
@@ -22,6 +22,8 @@ file - see the git history.
 
 - `--dry-run` lists every image a run pulls, the sidecars' too, and for a sidecar with install
   steps whether its image is reused or built again, and why.
+- joey's tools image is built on alpine 3.25, with `git` 2.56.1 and `openssh-client-default`
+  10.6_p2.
 
 ### Fixed
 
