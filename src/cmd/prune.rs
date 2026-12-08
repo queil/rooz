@@ -12,11 +12,13 @@ impl<'a> Api<'a> {
             filters: Some(filters.clone().into()),
             ..Default::default()
         };
-        for cs in self
+        let mut containers = self
             .client
             .list_containers(Some(ls_container_options))
-            .await?
-        {
+            .await?;
+        // podman refuses to remove a container whose network namespace another one is in
+        containers.sort_by_key(|c| !crate::api::workspace::forward::is_forwarder(c));
+        for cs in containers {
             if let ContainerSummary { id: Some(id), .. } = cs {
                 log::debug!("Remove container: {}", id);
                 self.container.remove(&id, force).await?

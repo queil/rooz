@@ -386,6 +386,7 @@ pub fn expand_with(
                 egress: Some(SidecarEgress::Open(true)),
                 shell: None,
                 peers: None,
+                forward: None,
             },
         );
     }

@@ -1,5 +1,5 @@
 use crate::{
-    api::{WorkspaceApi, checkpoint},
+    api::{WorkspaceApi, checkpoint, workspace::forward::is_forwarder},
     model::types::AnyError,
     util::labels::{Labels, ROLE, WORKSPACE_CONFIG_ROLE},
 };
@@ -16,8 +16,20 @@ impl<'a> WorkspaceApi<'a> {
         keep_images: &[&str],
         keep_checkpoints: bool,
     ) -> Result<(), AnyError> {
-        let containers = self.api.container.get_all(labels).await?;
+        let (forwarders, containers): (Vec<_>, Vec<_>) = self
+            .api
+            .container
+            .get_all(labels)
+            .await?
+            .into_iter()
+            .partition(is_forwarder);
         let container_api = self.api.container;
+        // podman refuses to remove a container whose network namespace another one is in
+        for f in forwarders {
+            if let Some(id) = f.id {
+                container_api.remove(&id, force).await?;
+            }
+        }
 
         let futures = containers.into_iter().filter_map(|cs| {
             if let ContainerSummary { id: Some(id), .. } = cs {

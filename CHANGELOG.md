@@ -10,6 +10,19 @@ file - see the git history.
 
 ## [Unreleased]
 
+### Added
+
+- `forward:` on a sidecar puts its ports on the work container's own `127.0.0.1`, for code that
+  expects a service on `localhost`: `forward: [1433, 6379]` on a docker-in-docker sidecar makes what
+  it publishes reachable as in CI. joey forwards them (`joey forward`), in a container of its own in
+  the work container's network namespace, so the work container's image needs nothing. `--dry-run`
+  lists each forwarded port.
+
+### Changed
+
+- `--dry-run` lists every image a run pulls, the sidecars' too, and for a sidecar with install
+  steps whether its image is reused or built again, and why.
+
 ### Fixed
 
 - A sidecar with a `uid` no longer takes over the other containers' inline files: populating it
@@ -17,11 +30,6 @@ file - see the git history.
   and CA key unreadable (`Permission denied`), depending on the order the sidecars were set up in.
   Each file now belongs to its own container, and `rooz update` hands back the ones kept as they
   were.
-
-### Changed
-
-- `--dry-run` lists every image a run pulls, the sidecars' too, and for a sidecar with install
-  steps whether its image is reused or built again, and why.
 
 ## [0.177.1] - 2026-11-10
 

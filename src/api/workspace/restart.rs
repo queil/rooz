@@ -24,7 +24,8 @@ impl<'a> WorkspaceApi<'a> {
                 println!("{}", "OK".green());
                 print!("Starting container: {} ... ", cname);
                 self.api.container.start(cid).await?;
-                println!("{}", "OK".green())
+                println!("{}", "OK".green());
+                self.restart_forwarder(workspace_key).await?;
             } else {
                 eprintln!("Workspace not found {}", workspace_key);
             }

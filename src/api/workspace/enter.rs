@@ -4,6 +4,7 @@ use std::{
     time::Duration,
 };
 
+use bollard_stubs::models::ContainerSummaryStateEnum;
 use tokio::time::sleep;
 
 use crossterm::{
@@ -70,7 +71,11 @@ impl<'a> WorkspaceApi<'a> {
             ))?;
         let container_id = container.id.as_deref().unwrap();
 
+        let was_running = container.state == Some(ContainerSummaryStateEnum::RUNNING);
         self.api.container.start(container_id).await?;
+        if !was_running && container_name == constants::DEFAULT_CONTAINER_NAME {
+            self.refresh_forwarder(workspace_key).await?;
+        }
         if !root && container_name == constants::DEFAULT_CONTAINER_NAME {
             self.api.exec.ensure_user(container_id).await?;
         }

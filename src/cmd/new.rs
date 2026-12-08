@@ -432,8 +432,7 @@ impl<'a> WorkspaceApi<'a> {
         cfg_builder.expand_dir_mounts()?;
         cfg_builder.expand_vars(operator_authored)?;
         // a sidecar's egress policy becomes its proxy; the CA key it generates is masked like a secret
-        let egress_image = std::env::var(constants::EGRESS_IMAGE_ENV)
-            .unwrap_or_else(|_| constants::EGRESS_IMAGE.to_string());
+        let egress_image = constants::joey_image();
         decrypted_secrets.extend(crate::config::egress::expand(cfg_builder, &egress_image)?);
 
         let mut cfg = RuntimeConfig::try_from(&*cfg_builder)?;
@@ -627,6 +626,8 @@ impl<'a> WorkspaceApi<'a> {
         };
 
         progress::phase("container", work_spec.container_name);
+        // made again below, once the work container is there
+        self.remove_forwarder(workspace_key).await?;
         // the sidecars and the work container are independent until they start: their images
         // build and their install steps run side by side
         live::begin();
@@ -653,6 +654,10 @@ impl<'a> WorkspaceApi<'a> {
                 );
             }
         };
+
+        // in the work container's network namespace, so only once that container is there
+        self.ensure_forwarder(workspace_key, &sidecars_cfg.sidecars)
+            .await?;
 
         self.config
             .store_runtime(

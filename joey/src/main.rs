@@ -12,8 +12,11 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("egress-proxy") => joey::egress::main(&args[1..]),
+        Some("forward") => joey::forward::main(&args[1..]),
         _ => {
-            eprintln!("usage: joey --version | joey egress-proxy --config <file>");
+            eprintln!(
+                "usage: joey --version | joey egress-proxy --config <file> | joey forward <port>:<host>:<port>..."
+            );
             ExitCode::from(2)
         }
     }

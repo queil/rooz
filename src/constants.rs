@@ -11,6 +11,15 @@ pub const DEFAULT_IMAGE: &str = HELPER_IMAGE;
 pub const EGRESS_IMAGE: &str = concat!("ghcr.io/queil/joey:", env!("CARGO_PKG_VERSION"));
 // another egress proxy image, for trying a joey build before it is released
 pub const EGRESS_IMAGE_ENV: &str = "ROOZ_EGRESS_IMAGE";
+// joey's static image as this run uses it: the egress proxies and the port forwarder run it
+pub fn joey_image() -> String {
+    std::env::var(EGRESS_IMAGE_ENV).unwrap_or_else(|_| EGRESS_IMAGE.to_string())
+}
+// The container that puts the sidecars' 'forward:' ports on the work container's 127.0.0.1. It is
+// addressed like a sidecar of that name, which no sidecar may take while it exists.
+pub const FORWARDER: &str = "forward";
+// joey needs no account; the uid it runs as
+pub const JOEY_UID: &str = "65532";
 pub const DEFAULT_SHELL: &str = "sh";
 pub const DEFAULT_USER: &str = "rooz_user";
 pub const DEFAULT_UID: &str = "1000";
