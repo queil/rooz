@@ -308,6 +308,18 @@ impl<'a> WorkspaceApi<'a> {
             }
         }
 
+        // one line per port: '<port>:<sidecar>:<port>' is what joey takes
+        for f in crate::api::workspace::forward::forward_args(&cfg.sidecars) {
+            if let Some((port, to)) = f.split_once(':') {
+                plan.push(
+                    "create",
+                    "forward",
+                    &format!("127.0.0.1:{}", port),
+                    to.into(),
+                );
+            }
+        }
+
         let mut detail = vec![
             format!("image={}", cfg_masked.image),
             format!("user={} uid={}", cfg_masked.user, cfg.uid),

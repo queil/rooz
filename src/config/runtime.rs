@@ -30,6 +30,8 @@ pub struct RoozSidecarRuntime {
     pub install: Option<InstallSpec>,
     #[serde(default)]
     pub peers: Vec<String>,
+    #[serde(default)]
+    pub forward: Vec<u16>,
 }
 
 pub const ROOZ_META_PREFIX: &str = "ROOZ_META_";
@@ -103,6 +105,59 @@ pub fn validate_mount_target(container: &str, target: &str) -> Result<(), AnyErr
     Ok(())
 }
 
+// A port a sidecar forwards is the port the work container dials on 127.0.0.1 and the sidecar's
+// own: the same number on both sides
+fn forward_port(sidecar: &str, port: &str) -> Result<u16, AnyError> {
+    port.parse::<u16>().ok().filter(|p| *p != 0).ok_or_else(|| {
+        format!(
+            "sidecar '{}': 'forward' takes port numbers (1-65535), not '{}'",
+            sidecar, port
+        )
+        .into()
+    })
+}
+
+// The forwarded ports all land on the work container's loopback: one port, one sidecar, and none
+// the work container publishes itself
+fn validate_forwards(
+    sidecars: &HashMap<String, RoozSidecarRuntime>,
+    work_ports: &HashMap<String, Option<String>>,
+) -> Result<(), AnyError> {
+    if sidecars.values().any(|s| !s.forward.is_empty())
+        && sidecars.contains_key(constants::FORWARDER)
+    {
+        return Err(format!(
+            "a sidecar named '{}' is refused while sidecars forward ports: the container that \
+             forwards them takes that name",
+            constants::FORWARDER
+        )
+        .into());
+    }
+    let mut names = sidecars.keys().collect::<Vec<_>>();
+    names.sort();
+    let mut taken = HashMap::<u16, &str>::new();
+    for name in names {
+        for port in &sidecars[name].forward {
+            if let Some(other) = taken.insert(*port, name) {
+                return Err(format!(
+                    "port {} is forwarded by both sidecar '{}' and sidecar '{}': the work \
+                     container has one 127.0.0.1:{}",
+                    port, other, name, port
+                )
+                .into());
+            }
+            if work_ports.contains_key(&port.to_string()) {
+                return Err(format!(
+                    "sidecar '{}' forwards port {}, which the work container publishes itself",
+                    name, port
+                )
+                .into());
+            }
+        }
+    }
+    Ok(())
+}
+
 impl<'a> TryFrom<(&'a str, &'a RoozSidecar)> for RoozSidecarRuntime {
     type Error = AnyError;
 
@@ -155,6 +210,12 @@ impl<'a> TryFrom<(&'a str, &'a RoozSidecar)> for RoozSidecarRuntime {
             install: value.install.clone(),
             uid: value.uid,
             peers: value.peers.clone().unwrap_or_default(),
+            forward: value
+                .forward
+                .iter()
+                .flatten()
+                .map(|p| forward_port(name, p))
+                .collect::<Result<_, _>>()?,
         })
     }
 }
@@ -608,6 +669,7 @@ impl<'a> TryFrom<&'a RoozCfg> for RuntimeConfig {
             ..default
         };
         cfg.validate_data_names()?;
+        validate_forwards(&cfg.sidecars, &cfg.ports)?;
         Ok(cfg)
     }
 }
@@ -629,6 +691,56 @@ mod tests {
     fn try_runtime(yaml: &str) -> Result<RuntimeConfig, AnyError> {
         let cfg: RoozCfg = serde_yaml::from_str(yaml).unwrap();
         RuntimeConfig::try_from(&cfg)
+    }
+
+    #[test]
+    fn forwarded_ports_are_numbers_with_one_sidecar_each() {
+        let cfg = try_runtime("sidecars:\n  dkr:\n    image: a\n    forward: [1433, \"6379\"]\n")
+            .unwrap();
+        assert_eq!(cfg.sidecars["dkr"].forward, vec![1433, 6379]);
+        for (yaml, needle) in [
+            (
+                "sidecars:\n  dkr:\n    image: a\n    forward: [0]\n",
+                "port numbers",
+            ),
+            (
+                "sidecars:\n  dkr:\n    image: a\n    forward: [70000]\n",
+                "port numbers",
+            ),
+            (
+                "sidecars:\n  dkr:\n    image: a\n    forward: [\"1433:1433\"]\n",
+                "port numbers",
+            ),
+            (
+                "sidecars:\n  a:\n    image: a\n    forward: [1433]\n  b:\n    image: a\n    forward: [1433]\n",
+                "both sidecar 'a' and sidecar 'b'",
+            ),
+            (
+                "ports: [\"8080:1433\"]\nsidecars:\n  dkr:\n    image: a\n    forward: [1433]\n",
+                "publishes itself",
+            ),
+            (
+                "sidecars:\n  forward:\n    image: a\n  dkr:\n    image: a\n    forward: [1433]\n",
+                "named 'forward'",
+            ),
+        ] {
+            let err = try_runtime(yaml).unwrap_err().to_string();
+            assert!(err.contains(needle), "{}: {}", yaml, err);
+        }
+    }
+
+    #[test]
+    fn old_persisted_sidecar_without_forward_parses() {
+        let yaml = "sidecars:\n  svc:\n    image: a\n";
+        let runtime = try_runtime(yaml).unwrap();
+        let stored = runtime.to_string().unwrap();
+        let older = stored
+            .lines()
+            .filter(|l| !l.contains("forward"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let parsed: RuntimeConfig = serde_yaml::from_str(&older).unwrap();
+        assert!(parsed.sidecars["svc"].forward.is_empty());
     }
 
     #[test]

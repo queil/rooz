@@ -303,6 +303,8 @@ pub struct RoozSidecar {
     pub egress: Option<crate::config::egress::SidecarEgress>,
     pub shell: Option<Vec<String>>,
     pub peers: Option<Vec<String>>,
+    // ports of this sidecar the work container reaches on its own 127.0.0.1
+    pub forward: Option<Vec<String>>,
 }
 
 impl RoozSidecar {
@@ -319,6 +321,7 @@ impl RoozSidecar {
             shell: render_vec(reg, &self.shell, vars)?,
             ports: render_vec(reg, &self.ports, vars)?,
             peers: render_vec(reg, &self.peers, vars)?,
+            forward: render_vec(reg, &self.forward, vars)?,
             install: render_install(reg, &self.install, vars)?,
             work_dir: render_opt(reg, &self.work_dir, vars)?,
             mounts: self
@@ -917,6 +920,7 @@ impl RoozSidecar {
         self.uid = other.uid.or(self.uid);
         self.egress = crate::config::egress::merged(self.egress.take(), other.egress.clone());
         self.peers = union_sorted(self.peers.take(), other.peers.clone());
+        self.forward = union_sorted(self.forward.take(), other.forward.clone());
     }
 }
 
@@ -2137,6 +2141,20 @@ mod tests {
         assert_eq!(
             base.sidecars.unwrap()["dkr"].peers,
             Some(vec!["images".to_string()])
+        );
+    }
+
+    #[test]
+    fn sidecar_forwards_render_and_merge_as_union() {
+        let base_yaml = "vars:\n  sql: \"1433\"\nsidecars:\n  dkr:\n    image: a\n    forward: [\"{{ sql }}\", 6379]\n";
+        let overlay_yaml = "sidecars:\n  dkr:\n    forward: [6379, 5672]\n";
+        let mut base: RoozCfg = serde_yaml::from_str(base_yaml).unwrap();
+        base.expand_vars(true).unwrap();
+        let overlay: RoozCfg = serde_yaml::from_str(overlay_yaml).unwrap();
+        base.from_config(&overlay);
+        assert_eq!(
+            base.sidecars.unwrap()["dkr"].forward,
+            Some(vec!["1433".to_string(), "5672".into(), "6379".into()])
         );
     }
 

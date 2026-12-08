@@ -56,6 +56,30 @@ sidecars:
     egress: true     # registry pull-through cache, needs internet
 ```
 
+### Forwarded ports
+
+`forward:` puts ports of a sidecar on the work container's own `127.0.0.1`, for code and config that
+expect a service on `localhost` - as in CI, where the services share the job's network:
+
+```yaml
+sidecars:
+  dkr:
+    image: docker.io/docker:29-dind-rootless
+    forward: [1433, 5672, 6379]   # 127.0.0.1:1433 in the work container is dkr:1433
+```
+
+* The port is the same on both sides. Whatever listens on it in the sidecar answers, including what
+  a docker-in-docker sidecar publishes.
+* rooz runs joey (`joey forward`) in a container of its own, `<workspace>_forward`, in the work
+  container's network namespace. It listens on `127.0.0.1` and `::1`, and reaches the sidecar by name
+  over their pair network: nothing is needed in the work container's image, and the sidecar keeps its
+  own networks and egress policy. `rooz logs <workspace> -c forward` shows what it listens on.
+* It starts with the workspace, after the work container, and again whenever the work container
+  restarts.
+* A port is forwarded by one sidecar only, and not one the work container publishes in `ports`. While
+  any sidecar forwards ports, no sidecar may be named `forward`.
+* Across config layers, `forward` merges as a deduplicated union, like `peers`.
+
 > [!WARNING]
 > Rooz creates one network per workspace, plus one per sidecar and one per peer relation. Docker's
 > default address pools allow only about 31 networks per host. On an address pool error, set
@@ -156,6 +180,8 @@ refusal, a wrong credential included, stays `deny`. `-f` shows every refusal as 
 * `vpn` (bool): grants `NET_ADMIN`, `/dev/net/tun` and `src_valid_mark` for a VPN in the sidecar, with
   operator consent. See [VPN sidecars](configuration.md#vpn-sidecars).
 * `peers`: sidecars this one may reach. See [Networking](#networking).
+* `forward`: ports of this sidecar on the work container's `127.0.0.1`. See
+  [Forwarded ports](#forwarded-ports).
 * `egress` (default `false`): `true` for outbound internet access - the sidecar joins the
   `<workspace>_egress` network, shared with the work container and other egress sidecars - or a policy
   that lets it out only through a proxy of its own. See [Egress policy](#egress-policy). Install steps

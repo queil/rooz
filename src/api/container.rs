@@ -381,6 +381,7 @@ impl<'a> ContainerApi<'a> {
                 RunMode::OneShot => (None, None, None, Some(true), readonly_rootfs),
                 RunMode::Sidecar => (None, None, None, None, readonly_rootfs),
                 RunMode::SidecarInstall => (None, None, Some(true), None, None),
+                RunMode::Forwarder => (None, None, None, None, readonly_rootfs),
             }
         };
 
@@ -413,7 +414,10 @@ impl<'a> ContainerApi<'a> {
             init: Some(spec.init),
             readonly_rootfs,
             port_bindings,
-            network_mode: spec.default_network.map(|x| x.to_string()),
+            network_mode: match spec.network_of {
+                Some(other) => Some(format!("container:{}", other)),
+                None => spec.default_network.map(|x| x.to_string()),
+            },
             ..Default::default()
         };
 
@@ -457,15 +461,19 @@ impl<'a> ContainerApi<'a> {
             host_config: Some(host_config),
             labels: Some(labels.into()),
             env: Some(env.iter().map(|&s| s.to_string()).collect()),
-            networking_config: spec.default_network.map(|n| NetworkingConfig {
-                endpoints_config: Some(HashMap::from([(
-                    n.to_string(),
-                    EndpointSettings {
-                        aliases: spec.network_aliases.clone(),
-                        ..Default::default()
-                    },
-                )])),
-            }),
+            // a container in another's network namespace has no networks of its own
+            networking_config: spec
+                .default_network
+                .filter(|_| spec.network_of.is_none())
+                .map(|n| NetworkingConfig {
+                    endpoints_config: Some(HashMap::from([(
+                        n.to_string(),
+                        EndpointSettings {
+                            aliases: spec.network_aliases.clone(),
+                            ..Default::default()
+                        },
+                    )])),
+                }),
             ..Default::default()
         };
 

@@ -90,6 +90,7 @@ pub enum RunMode {
     OneShot,
     Sidecar,
     SidecarInstall,
+    Forwarder,
 }
 
 #[derive(Clone)]
@@ -116,6 +117,8 @@ pub struct RunSpec<'a> {
     pub default_network: Option<&'a str>,
     pub additional_networks: Option<Vec<&'a str>>,
     pub network_aliases: Option<Vec<String>>,
+    // the container whose network namespace this one joins, instead of networks of its own
+    pub network_of: Option<&'a str>,
     pub run_mode: RunMode,
 }
 
@@ -143,6 +146,7 @@ impl Default for RunSpec<'_> {
             default_network: None,
             additional_networks: None,
             network_aliases: None,
+            network_of: None,
             ports: None,
             run_mode: RunMode::OneShot,
         }
