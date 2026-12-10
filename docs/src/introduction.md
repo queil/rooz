@@ -1,7 +1,7 @@
 <div class="rooz-hero">
 <div class="rooz-hero-text">
 <p class="rooz-eyebrow">Open source CLI · Linux &amp; macOS</p>
-<h1 class="rooz-title">Work in <span>containers</span>.</h1>
+<h1 class="rooz-title">Work in containers.</h1>
 <p class="rooz-lede">Rooz runs your dev workspaces in containers, on a local or remote Docker/Podman engine. Git cloning, SSH keys, encrypted secrets, shared caches, sidecars and declarative config are built in.</p>
 <div class="rooz-install"><span class="rooz-prompt">$</span><code>curl -fsSL https://rooz.dev/install.sh | sh</code><button class="rooz-copy" type="button" data-copy="curl -fsSL https://rooz.dev/install.sh | sh" title="Copy">Copy</button></div>
 <div class="rooz-cta"><a class="rooz-btn rooz-btn-primary" href="getting-started.html">Get started <svg class="rooz-arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a><a class="rooz-btn" href="https://github.com/queil/rooz">GitHub</a></div>
