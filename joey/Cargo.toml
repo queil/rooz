@@ -1,6 +1,6 @@
 [package]
 name = "joey"
-version = "0.177.1"
+version = "0.178.0"
 edition = "2024"
 description = "rooz's helper: the small static binary that runs in the containers rooz starts"
 
