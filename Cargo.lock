@@ -3058,7 +3058,7 @@ dependencies = [
 
 [[package]]
 name = "rooz"
-version = "0.178.0"
+version = "0.179.0"
 dependencies = [
  "age",
  "assert_cmd",
