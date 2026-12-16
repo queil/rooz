@@ -40,6 +40,9 @@ file - see the git history.
   with theirs, are no longer used. `cargo audit` reports no vulnerabilities in rooz or joey.
 - YAML goes through `yaml_serde`, the YAML organization's maintained continuation of the archived
   `serde_yaml`, with the same behaviour: `unsafe-libyaml` (RUSTSEC-2024-0449) is gone.
+- An error quoting a config value - a `forward` or sidecar name, a peer, a port - shows its control
+  characters and bidi overrides as `?`: a config from someone else's repository could otherwise send
+  escape sequences to the terminal (clipboard writes, cleared screens, spoofed output).
 
 ## [0.178.0] - 2026-12-10
 

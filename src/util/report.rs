@@ -28,8 +28,28 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
+// Errors quote config values, and a config can come from someone else's repository: nothing in one
+// may act on the terminal. Control characters (escape sequences start with one) and bidi overrides
+// become '?'; line breaks and tabs stay.
+fn printable(message: &str) -> String {
+    message
+        .chars()
+        .map(|c| match c {
+            '\n' | '\t' => c,
+            '\u{061C}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}' => '?',
+            c if c.is_control() => '?',
+            c => c,
+        })
+        .collect()
+}
+
 // Splits an error message into a one-sentence headline and a wrapped, indented body.
 pub fn split_error(message: &str, width: usize) -> (String, String) {
+    let message = printable(message);
     let message = message.trim();
     let (headline, rest) = match message.split_once(". ") {
         Some((head, rest)) => (format!("{}.", head), rest.trim()),
@@ -64,6 +84,28 @@ mod tests {
         assert!(body.lines().count() > 1);
         assert!(body.lines().all(|l| l.starts_with(INDENT) && l.len() <= 50));
         assert!(body.contains("ROOZ_ALLOW_PRIVILEGED=dkr."));
+    }
+
+    #[test]
+    fn nothing_quoted_from_a_config_acts_on_the_terminal() {
+        let (head, body) = split_error(
+            "the work container forwards from '\u{1b}]52;c;cHduZWQ=\u{7}\u{1b}[2J\u{9b}31m\u{202e}x', \
+             which is not a sidecar of this workspace. Fix it\nor not, and déjà vu",
+            200,
+        );
+        let all = format!("{}{}", head, body);
+        assert!(
+            !all.chars()
+                .any(|c| c.is_control() && c != '\n' || c == '\u{202e}'),
+            "{:?}",
+            all
+        );
+        assert!(
+            head.contains("forwards from '?]52;c;cHduZWQ=??[2J?31m?x'"),
+            "{}",
+            head
+        );
+        assert!(body.contains("\n") && body.contains("déjà vu"), "{}", body);
     }
 
     #[test]
