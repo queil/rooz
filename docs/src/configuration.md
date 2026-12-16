@@ -100,11 +100,14 @@ can create workspaces on the engine can use any scope.
 ```
 $ rooz new demo --config demo.rooz.yaml --dry-run
 pull     image     docker.io/alpine:latest
+pull     image     docker.io/postgres:17
 create   volume    rooz_demo_work
-reuse    cache     rooz_cache_uid-1000_---nuget  ~/.nuget
+create   cache     rooz_cache_uid-1000_---nuget  ~/.nuget
 create   network   demo_egress
 create   network   demo_net_db
 create   sidecar   db  image=docker.io/postgres:17 install: 00-x[root]
+build    image     localhost/rooz/demo/db  base image not present
+create   forward   127.0.0.1:5432  db:5432
 create   work      demo  image=docker.io/alpine:latest user=rooz_user uid=1000 env=PGHOST
 run      install   00-tools  root,skip_if
 
@@ -114,6 +117,12 @@ Dry run: nothing was changed.
 * Config is resolved and checked as in a real run (bases, templating, secrets, consent, trust), with the
   same errors.
 * For `update`, the plan also lists containers to remove, and volumes with `--purge`.
+* Each image the run needs, the work container's and the sidecars', is listed once: `pull`, or
+  `present` when it is already there and won't be pulled.
+* A sidecar with install steps gets an `image` line for its built image: `reuse` or `build`, and why
+  (`base image not present`, `rebuild, every step runs`, `purge`, ...).
+* Each [forwarded port](sidecars.md#forwarded-ports) is a `forward` line: the work container's
+  `127.0.0.1:<port>` and the sidecar it reaches.
 * Env values, install scripts and secrets are not printed; only env names and step names and flags.
 * Rooz queries the engine but creates nothing: no volumes, networks, containers or clones. A
   `--config <url>//<path>` source is fetched in a temporary helper container.
@@ -269,8 +278,8 @@ container's home is created owned by the workspace user, so `~/.config/app.conf`
 writable.
 
 A data key names its volume, `rooz_<workspace>_<key>`, with characters other than letters, digits and
-`-` turned into `-`. Keys that end up alike (`a.b` and `a-b`), a key named `inline` and keys not
-starting with a letter or digit are refused. Inline mounts are files in one shared volume, one per
+`-` turned into `-`. Keys that end up alike (`a.b` and `a-b`), a key named `inline`, keys not
+starting with a letter or digit, and keys with `\` or a `.`, `..` or empty `/` segment are refused. Inline mounts are files in one shared volume, one per
 container and path: the same path inline in the work container and a sidecar gives two files, and two
 paths of one container that end up alike (`a.conf` and `a-conf`) are refused.
 
