@@ -38,10 +38,6 @@ file - see the git history.
 - joey's egress proxy does TLS with aws-lc instead of ring, and prefers the post-quantum
   X25519MLKEM768 key exchange on both legs of an intercepted connection.
 
-### Fixed
-
-- `rooz config edit` no longer writes `allow: []` into an egress policy that has no `allow`.
-
 ### Security
 
 - Dependencies upgraded, among them `serde_json` 1.0.157 (RUSTSEC-2026-0649, -0650, -0659), `url`
