@@ -39,7 +39,7 @@ impl Mint {
             .signed_by(&key, &self.issuer)
             .map_err(|e| format!("certificate for {}: {}", host, e))?;
         let private = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der()));
-        let signer = rustls::crypto::ring::sign::any_supported_type(&private)
+        let signer = rustls::crypto::aws_lc_rs::sign::any_supported_type(&private)
             .map_err(|e| format!("key for {}: {}", host, e))?;
         let issued = Arc::new(rustls::sign::CertifiedKey::new(
             vec![cert.der().clone(), self.ca.clone()],
