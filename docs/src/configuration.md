@@ -18,7 +18,7 @@ rooz new ws -g <url> --config <url>//.rooz.yaml
 
 Config from a remote source (a `--config <url>//<path>`), and any config
 that merges a `bases` layer not in `ROOZ_TRUSTED_CONFIGS`, may set the fields scoped to the workspace: `bases`, `git_ssh_url`, `image`, `shell`, `command`, `args`, `env`, `install`,
-`ports`, `data`, `mounts`, `sidecars`, `vars`, `user`, `init`.
+`ports`, `forward`, `data`, `mounts`, `sidecars`, `vars`, `user`, `init`.
 
 These are refused unless you allow them:
 
@@ -107,7 +107,7 @@ create   network   demo_egress
 create   network   demo_net_db
 create   sidecar   db  image=docker.io/postgres:17 install: 00-x[root]
 build    image     localhost/rooz/demo/db  base image not present
-create   forward   127.0.0.1:5432  db:5432
+create   forward   work-forward  127.0.0.1:5432 -> db:5432
 create   work      demo  image=docker.io/alpine:latest user=rooz_user uid=1000 env=PGHOST
 run      install   00-tools  root,skip_if
 
@@ -121,8 +121,8 @@ Dry run: nothing was changed.
   `present` when it is already there and won't be pulled.
 * A sidecar with install steps gets an `image` line for its built image: `reuse` or `build`, and why
   (`base image not present`, `rebuild, every step runs`, `purge`, ...).
-* Each [forwarded port](sidecars.md#forwarded-ports) is a `forward` line: the work container's
-  `127.0.0.1:<port>` and the sidecar it reaches.
+* Each [forwarded port](sidecars.md#forwarded-ports) is a `forward` line: the forwarder, the
+  `127.0.0.1:<port>` of its container, and the sidecar it reaches.
 * Env values, install scripts and secrets are not printed; only env names and step names and flags.
 * Rooz queries the engine but creates nothing: no volumes, networks, containers or clones. A
   `--config <url>//<path>` source is fetched in a temporary helper container.
@@ -366,3 +366,6 @@ ports:
 - "8080:80"
 - "8022:22"
 ```
+
+`forward` goes the other way: ports of sidecars on the work container's own `127.0.0.1`. See
+[Forwarded ports](sidecars.md#forwarded-ports).

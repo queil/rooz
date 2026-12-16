@@ -8,6 +8,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases before 0.159.0 predate this
 file - see the git history.
 
+## Unreleased
+
+### Changed
+
+- `forward:` is declared by the container that dials the ports, not the sidecar that serves them,
+  so a sidecar gets its peers' ports on its own `127.0.0.1` too: an agent sidecar reaching
+  docker-in-docker on `localhost`. Top-level `forward: {dkr: [1433]}` is the work container's; a
+  sidecar's `forward: {dkr: [1433]}` its own, from its `peers` only. Each container that forwards gets
+  its own forwarder, `<workspace>_<container>-forward` (`work-forward` in `rooz logs -c`, was
+  `forward`). Breaking: a sidecar's `forward: [1433]` list is refused; move it to the top level as
+  `forward: {<sidecar>: [1433]}`. A workspace made with it keeps its forwarder until `rooz update`.
+
 ## [0.178.0] - 2026-12-10
 
 ### Added

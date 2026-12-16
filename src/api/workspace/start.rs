@@ -1,9 +1,11 @@
 use crate::{
-    api::{WorkspaceApi, workspace::forward::is_forwarder},
+    api::{
+        WorkspaceApi,
+        workspace::forward::{container_label, forwarded_for, is_forwarder, is_running},
+    },
     model::types::AnyError,
-    util::labels::{self, Labels},
+    util::labels::Labels,
 };
-use bollard_stubs::models::ContainerSummaryStateEnum;
 use colored::Colorize;
 
 impl<'a> WorkspaceApi<'a> {
@@ -17,13 +19,12 @@ impl<'a> WorkspaceApi<'a> {
             .await?
             .into_iter()
             .partition(is_forwarder);
-        let work_started = containers.iter().any(|c| {
-            c.labels
-                .as_ref()
-                .and_then(|l| l.get(labels::ROLE))
-                .is_some_and(|r| r == labels::WORK_ROLE)
-                && c.state != Some(ContainerSummaryStateEnum::RUNNING)
-        });
+        // the containers this start brings up: their forwarders follow them into new namespaces
+        let started = containers
+            .iter()
+            .filter(|c| !is_running(c))
+            .filter_map(|c| container_label(c).map(String::from))
+            .collect::<Vec<_>>();
         for c in containers {
             let container_name = c.names.clone().unwrap_or_default().join(", ");
 
@@ -32,9 +33,10 @@ impl<'a> WorkspaceApi<'a> {
             self.api.container.start(&container_id).await?;
             println!("{}", "OK".green())
         }
-        // it joins the work container's network: that one has to be up first
+        // each joins its container's network: that one has to be up first
         for f in &forwarders {
-            self.start_forwarder(f, work_started).await?;
+            let consumer_started = forwarded_for(f).is_none_or(|c| started.iter().any(|s| s == c));
+            self.start_forwarder(f, consumer_started).await?;
         }
         Ok(())
     }

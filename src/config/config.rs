@@ -303,8 +303,8 @@ pub struct RoozSidecar {
     pub egress: Option<crate::config::egress::SidecarEgress>,
     pub shell: Option<Vec<String>>,
     pub peers: Option<Vec<String>>,
-    // ports of this sidecar the work container reaches on its own 127.0.0.1
-    pub forward: Option<Vec<String>>,
+    // ports of other sidecars this one reaches on its own 127.0.0.1, by sidecar
+    pub forward: Option<IndexMap<String, Vec<String>>>,
 }
 
 impl RoozSidecar {
@@ -321,7 +321,7 @@ impl RoozSidecar {
             shell: render_vec(reg, &self.shell, vars)?,
             ports: render_vec(reg, &self.ports, vars)?,
             peers: render_vec(reg, &self.peers, vars)?,
-            forward: render_vec(reg, &self.forward, vars)?,
+            forward: render_forward(reg, &self.forward, vars)?,
             install: render_install(reg, &self.install, vars)?,
             work_dir: render_opt(reg, &self.work_dir, vars)?,
             mounts: self
@@ -370,6 +370,8 @@ pub struct RoozCfg {
     pub sidecars: Option<IndexMap<String, RoozSidecar>>,
     pub data: Option<IndexMap<String, DataValue>>,
     pub mounts: Option<IndexMap<String, MountSource>>,
+    // ports of sidecars the work container reaches on its own 127.0.0.1, by sidecar
+    pub forward: Option<IndexMap<String, Vec<String>>>,
 }
 
 // Rooz can defend three things for an operator: their host, their other workspaces, and
@@ -404,7 +406,8 @@ pub fn operator_only_fields(cfg: &RoozCfg) -> Vec<&'static str> {
         env,
         sidecars, // no ssh key mount; 'privileged' gated separately
         data,
-        mounts, // rooz-managed volumes only, scoped to this workspace
+        mounts,  // rooz-managed volumes only, scoped to this workspace
+        forward, // to this workspace's own sidecars
     } = cfg;
 
     let _ = (
@@ -424,6 +427,7 @@ pub fn operator_only_fields(cfg: &RoozCfg) -> Vec<&'static str> {
         sidecars,
         data,
         mounts,
+        forward,
     );
 
     let mut fields = Vec::new();
@@ -461,6 +465,7 @@ impl Default for RoozCfg {
             data: Some(IndexMap::new()),
             mounts: Some(IndexMap::new()),
             install: None,
+            forward: None,
         }
     }
 }
@@ -510,6 +515,7 @@ impl RoozCfg {
             sidecars: None,
             data: None,
             mounts: None,
+            forward: None,
         }
     }
 
@@ -546,6 +552,7 @@ impl RoozCfg {
             data: extend_if_any(self.data.clone(), config.data.clone()),
             mounts: extend_if_any(self.mounts.clone(), config.mounts.clone()),
             install: InstallSpec::merged(&self.install, &config.install),
+            forward: merge_forward(self.forward.clone(), config.forward.clone()),
         }
     }
 
@@ -749,6 +756,7 @@ impl RoozCfg {
         self.ports = render_vec(&reg, &self.ports, &built_vars)?;
         self.extra_repos = render_vec(&reg, &self.extra_repos, &built_vars)?;
         self.env = render_map(&reg, &self.env, &built_vars)?;
+        self.forward = render_forward(&reg, &self.forward, &built_vars)?;
         self.sidecars = self
             .sidecars
             .as_ref()
@@ -920,7 +928,7 @@ impl RoozSidecar {
         self.uid = other.uid.or(self.uid);
         self.egress = crate::config::egress::merged(self.egress.take(), other.egress.clone());
         self.peers = union_sorted(self.peers.take(), other.peers.clone());
-        self.forward = union_sorted(self.forward.take(), other.forward.clone());
+        self.forward = merge_forward(self.forward.take(), other.forward.clone());
     }
 }
 
@@ -935,6 +943,43 @@ fn union_sorted(target: Option<Vec<String>>, other: Option<Vec<String>>) -> Opti
         (t, None) => t,
         (None, o) => o,
     }
+}
+
+// per sidecar, the ports of every layer
+fn merge_forward(
+    target: Option<IndexMap<String, Vec<String>>>,
+    other: Option<IndexMap<String, Vec<String>>>,
+) -> Option<IndexMap<String, Vec<String>>> {
+    match (target, other) {
+        (Some(mut t), Some(o)) => {
+            for (sidecar, ports) in o {
+                let merged = union_sorted(t.shift_remove(&sidecar), Some(ports));
+                t.insert(sidecar, merged.unwrap_or_default());
+            }
+            Some(t)
+        }
+        (t, None) => t,
+        (None, o) => o,
+    }
+}
+
+fn render_forward(
+    reg: &Handlebars,
+    val: &Option<IndexMap<String, Vec<String>>>,
+    vars: &IndexMap<String, String>,
+) -> Result<Option<IndexMap<String, Vec<String>>>, AnyError> {
+    val.as_ref()
+        .map(|m| {
+            m.iter()
+                .map(|(sidecar, ports)| {
+                    Ok((
+                        sidecar.clone(),
+                        render_vec(reg, &Some(ports.clone()), vars)?.unwrap_or_default(),
+                    ))
+                })
+                .collect()
+        })
+        .transpose()
 }
 
 fn render_str(
@@ -2145,16 +2190,19 @@ mod tests {
     }
 
     #[test]
-    fn sidecar_forwards_render_and_merge_as_union() {
-        let base_yaml = "vars:\n  sql: \"1433\"\nsidecars:\n  dkr:\n    image: a\n    forward: [\"{{ sql }}\", 6379]\n";
-        let overlay_yaml = "sidecars:\n  dkr:\n    forward: [6379, 5672]\n";
+    fn forwards_render_and_merge_as_union_per_sidecar() {
+        let base_yaml = "vars:\n  sql: \"1433\"\nforward:\n  dkr: [\"{{ sql }}\"]\nsidecars:\n  agent:\n    image: a\n    forward:\n      dkr: [\"{{ sql }}\", 6379]\n";
+        let overlay_yaml = "forward:\n  dkr: [6379]\n  db: [5432]\nsidecars:\n  agent:\n    forward:\n      dkr: [6379, 5672]\n";
         let mut base: RoozCfg = serde_yaml::from_str(base_yaml).unwrap();
         base.expand_vars(true).unwrap();
         let overlay: RoozCfg = serde_yaml::from_str(overlay_yaml).unwrap();
         base.from_config(&overlay);
+        let work = base.forward.clone().unwrap();
+        assert_eq!(work["dkr"], vec!["1433".to_string(), "6379".into()]);
+        assert_eq!(work["db"], vec!["5432".to_string()]);
         assert_eq!(
-            base.sidecars.unwrap()["dkr"].forward,
-            Some(vec!["1433".to_string(), "5672".into(), "6379".into()])
+            base.sidecars.unwrap()["agent"].forward.clone().unwrap()["dkr"],
+            vec!["1433".to_string(), "5672".into(), "6379".into()]
         );
     }
 

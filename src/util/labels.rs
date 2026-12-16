@@ -7,6 +7,8 @@ pub const RUNTIME_CONFIG: &str = "dev.rooz.config.runtime";
 pub const CONFIG_ORIGIN: &str = "dev.rooz.config.origin";
 pub const CONFIG_BODY: &str = "dev.rooz.config.body";
 pub const FORWARD_PORTS: &str = "dev.rooz.forward-ports";
+// the container whose 127.0.0.1 a forwarder serves
+pub const FORWARD_FOR: &str = "dev.rooz.forward-for";
 pub const RUNTIME_IMAGE: &str = "dev.rooz.runtime-image";
 pub const BUILD_KEY: &str = "dev.rooz.build-key";
 pub const ROOZ: &str = "dev.rooz";
@@ -112,6 +114,10 @@ impl Labels {
 
     pub fn role(role: &str) -> (&str, &str) {
         (ROLE, role)
+    }
+
+    pub fn forward_for(container: &str) -> (&str, &str) {
+        (FORWARD_FOR, container)
     }
 
     pub fn workspace_config(key: &str) -> Labels {

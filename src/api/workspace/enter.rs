@@ -73,8 +73,9 @@ impl<'a> WorkspaceApi<'a> {
 
         let was_running = container.state == Some(ContainerSummaryStateEnum::RUNNING);
         self.api.container.start(container_id).await?;
-        if !was_running && container_name == constants::DEFAULT_CONTAINER_NAME {
-            self.refresh_forwarder(workspace_key).await?;
+        if !was_running {
+            self.refresh_forwarder(workspace_key, container_name)
+                .await?;
         }
         if !root && container_name == constants::DEFAULT_CONTAINER_NAME {
             self.api.exec.ensure_user(container_id).await?;

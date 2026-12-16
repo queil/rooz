@@ -309,14 +309,16 @@ impl<'a> WorkspaceApi<'a> {
         }
 
         // one line per port: '<port>:<sidecar>:<port>' is what joey takes
-        for f in crate::api::workspace::forward::forward_args(&cfg.sidecars) {
-            if let Some((port, to)) = f.split_once(':') {
-                plan.push(
-                    "create",
-                    "forward",
-                    &format!("127.0.0.1:{}", port),
-                    to.into(),
-                );
+        for (consumer, forwards) in crate::config::runtime::forwards(cfg) {
+            for f in forwards {
+                if let Some((port, to)) = f.split_once(':') {
+                    plan.push(
+                        "create",
+                        "forward",
+                        &constants::forwarder(&consumer),
+                        format!("127.0.0.1:{} -> {}", port, to),
+                    );
+                }
             }
         }
 
