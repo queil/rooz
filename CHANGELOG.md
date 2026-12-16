@@ -8,6 +8,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases before 0.159.0 predate this
 file - see the git history.
 
+## [0.179.1] - 2026-12-16
+
+### Fixed
+
+- `rooz config edit` no longer writes `allow: []` into an egress policy that has no `allow`.
+
 ## [0.179.0] - 2026-12-16
 
 ### Added
@@ -31,10 +37,6 @@ file - see the git history.
   decrypting and encrypting as it did.
 - joey's egress proxy does TLS with aws-lc instead of ring, and prefers the post-quantum
   X25519MLKEM768 key exchange on both legs of an intercepted connection.
-
-### Fixed
-
-- `rooz config edit` no longer writes `allow: []` into an egress policy that has no `allow`.
 
 ### Security
 
