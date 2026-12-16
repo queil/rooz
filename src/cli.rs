@@ -44,6 +44,7 @@ pub enum SystemCommands {
 pub enum ConfigCommands {
     Template(TemplateConfigParams),
     Edit(EditConfigParams),
+    Rekey(RekeyConfigParams),
     Show(ShowConfigParams),
     Schema(SchemaConfigParams),
 }
@@ -482,6 +483,25 @@ pub struct TemplateConfigParams {
 #[command(about = "Edits a local configuration file")]
 pub struct EditConfigParams {
     pub config_path: String,
+}
+
+#[derive(Parser, Debug)]
+#[command(
+    about = "Encrypts the secrets of config files again for the current age identity",
+    long_about = "Encrypts the secrets of config files again for the current age identity, after \
+                  'rooz system init --force' replaced it. Only the secrets change; comments and \
+                  layout stay. Secrets already on the current identity are left as they are, and \
+                  no file is written unless all of them rekey."
+)]
+pub struct RekeyConfigParams {
+    #[arg(
+        long,
+        value_name = "KEY_FILE",
+        help = "The age identity the secrets are encrypted with now"
+    )]
+    pub from: String,
+    #[arg(required = true, value_name = "CONFIG")]
+    pub config_paths: Vec<String>,
 }
 
 #[derive(Parser, Debug)]

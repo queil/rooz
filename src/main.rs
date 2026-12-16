@@ -64,6 +64,15 @@ async fn run() -> Result<(), AnyError> {
     }
 
     if let Config(rooz::cli::Config {
+        command:
+            rooz::cli::ConfigCommands::Rekey(rooz::cli::RekeyConfigParams { from, config_paths }),
+    }) = &args.command
+    {
+        rooz::cmd::config::rekey::run(from, config_paths)?;
+        std::process::exit(0);
+    }
+
+    if let Config(rooz::cli::Config {
         command: rooz::cli::ConfigCommands::Schema(_),
     }) = &args.command
     {
@@ -547,7 +556,8 @@ async fn run() -> Result<(), AnyError> {
         Cli {
             command:
                 Config(rooz::cli::Config {
-                    command: rooz::cli::ConfigCommands::Schema(_),
+                    command:
+                        rooz::cli::ConfigCommands::Schema(_) | rooz::cli::ConfigCommands::Rekey(_),
                 }),
             ..
         } => {

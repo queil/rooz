@@ -111,3 +111,22 @@ volume are readable by their owner only.
 
 > [!NOTE]
 > `shell` is not masked, because `rooz enter` executes it. Do not reference secrets in `shell`.
+
+## Rotating the age identity
+
+To move secrets to a new identity - a leaked key, or an x25519 one replaced by a post-quantum one -
+keep the old identity, make the new one, then encrypt the config files' secrets again:
+
+```sh
+cp ~/.config/rooz/age.key ~/age.old.key
+rooz system init --force
+rooz config rekey --from ~/age.old.key a.rooz.yaml b.rooz.yaml
+```
+
+* Only the secrets' ciphertext changes; comments and layout stay. Secrets already on the current
+  identity are left as they are, so running it again is harmless.
+* Every file is rekeyed and checked to decrypt to the same values before any is written: a secret
+  neither identity decrypts stops it, with nothing changed.
+* Workspaces need nothing: they hold decrypted values, and their stored config masks secrets. A config
+  read from git has to be pushed rekeyed before `rooz update` reads it again.
+* Delete the old identity once every file is rekeyed.

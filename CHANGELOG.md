@@ -10,6 +10,13 @@ file - see the git history.
 
 ## [0.179.0] - 2026-12-16
 
+### Added
+
+- `rooz config rekey --from <old key> <config>...` encrypts config files' secrets again for the
+  current age identity, after `rooz system init --force` replaced it: an x25519 identity for a
+  post-quantum one, or a leaked one. Only the ciphertext changes, and no file is written unless every
+  secret in every file rekeys and decrypts to what it was.
+
 ### Changed
 
 - `forward:` is declared by the container that dials the ports, not the sidecar that serves them,

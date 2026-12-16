@@ -24,8 +24,9 @@ This creates two keys:
 > again. Pass `--age-identity` to use an existing one, post-quantum or x25519; copy the file to use a
 > second machine with the same engine.
 
-`--force` replaces the age identity and deletes the old one. It leaves the SSH key alone, since existing
-workspaces mount it. To replace the SSH key, e.g. after a leak:
+`--force` replaces the age identity and deletes the old one: copy it first, and move your secrets to
+the new one with [`rooz config rekey`](secrets.md#rotating-the-age-identity). It leaves the SSH key
+alone, since existing workspaces mount it. To replace the SSH key, e.g. after a leak:
 
 ```sh
 rooz system init --rotate-ssh-key
