@@ -256,13 +256,26 @@ impl<'a> ImageApi<'a> {
             println!();
         }
 
-        let response = self.client.inspect_image(image).await?;
+        let response = self
+            .client
+            .inspect_image(
+                image,
+                None::<bollard::query_parameters::InspectImageOptions>,
+            )
+            .await?;
 
         image_info_of(image, response)
     }
 
     pub async fn exists(&self, image: &str) -> Result<bool, AnyError> {
-        Ok(self.client.inspect_image(image).await.is_ok())
+        Ok(self
+            .client
+            .inspect_image(
+                image,
+                None::<bollard::query_parameters::InspectImageOptions>,
+            )
+            .await
+            .is_ok())
     }
 
     // Images rooz builds live under a predictable name in the engine's shared image namespace,
@@ -277,7 +290,14 @@ impl<'a> ImageApi<'a> {
             Ok(false)
         };
 
-        let inspect = match self.client.inspect_image(image_id).await {
+        let inspect = match self
+            .client
+            .inspect_image(
+                image_id,
+                None::<bollard::query_parameters::InspectImageOptions>,
+            )
+            .await
+        {
             Ok(inspect) => inspect,
             Err(_) => return refuse("no such image"),
         };
@@ -305,7 +325,14 @@ impl<'a> ImageApi<'a> {
     pub async fn ensure(&self, image: &str, always_pull: bool) -> Result<ImageInfo, AnyError> {
         log::debug!("Ensuring image: {}", image);
 
-        let info = match self.client.inspect_image(image).await {
+        let info = match self
+            .client
+            .inspect_image(
+                image,
+                None::<bollard::query_parameters::InspectImageOptions>,
+            )
+            .await
+        {
             Ok(ImageInspect {
                 id,
                 architecture,

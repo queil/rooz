@@ -8,6 +8,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases before 0.159.0 predate this
 file - see the git history.
 
+## Unreleased
+
+### Changed
+
+- `rooz system init` makes a post-quantum age identity (`AGE-SECRET-KEY-PQ-1...`, ML-KEM-768 with
+  X25519). An x25519 identity from before, in the key file or passed with `--age-identity`, keeps
+  decrypting and encrypting as it did.
+- joey's egress proxy does TLS with aws-lc instead of ring, and prefers the post-quantum
+  X25519MLKEM768 key exchange on both legs of an intercepted connection.
+
+### Security
+
+- Dependencies upgraded, among them `serde_json` 1.0.157 (RUSTSEC-2026-0649, -0650, -0659), `url`
+  2.5.9 (RUSTSEC-2026-0592), `crypto-bigint` 0.7 (RUSTSEC-2026-0387), `curve25519-dalek` 5.1
+  (RUSTSEC-2026-0620), and `tokio` 1.54.2 past its unsoundness advisory; `rustix` and `heapless`,
+  with theirs, are no longer used. `cargo audit` reports no vulnerabilities in rooz or joey.
+
 ## [0.178.0] - 2026-12-10
 
 ### Added

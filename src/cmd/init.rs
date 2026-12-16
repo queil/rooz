@@ -81,8 +81,8 @@ impl<'a> InitApi<'a> {
         }
 
         let age_key = match spec.age_identity.clone() {
-            None => age::x25519::Identity::generate(),
-            Some(identity) => age::x25519::Identity::from_str(&identity)?,
+            None => crate::api::crypt::Identity::generate(),
+            Some(identity) => crate::api::crypt::Identity::from_str(&identity)?,
         };
         identity::write(age_key.to_string().expose_secret())?;
         println!(

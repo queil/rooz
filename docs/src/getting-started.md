@@ -13,15 +13,16 @@ This creates two keys:
 
 * **An SSH key pair (ed25519)** for git and other SSH auth. It lives in a volume, mounted read-only at
   `~/.ssh` in every work container: workspaces can read it, not change or delete it.
-* **An age identity** for encrypting secrets in config. It stays on your machine, at
+* **An age identity** for encrypting secrets in config: post-quantum (`AGE-SECRET-KEY-PQ-1...`, ML-KEM-768
+  with X25519). An x25519 identity from before keeps working. It stays on your machine, at
   `~/.config/rooz/age.key` (`$XDG_CONFIG_HOME/rooz/age.key` if set, or `ROOZ_AGE_KEY_FILE`), mode
   `0600`. Only the CLI uses it; it is never written to the engine, where any API user can read every
   volume.
 
 > [!IMPORTANT]
 > Back up the age identity. Without it, encrypted values cannot be decrypted and must be encrypted
-> again. Pass `--age-identity` to use an existing one; copy the file to use a second machine with the
-> same engine.
+> again. Pass `--age-identity` to use an existing one, post-quantum or x25519; copy the file to use a
+> second machine with the same engine.
 
 `--force` replaces the age identity and deletes the old one. It leaves the SSH key alone, since existing
 workspaces mount it. To replace the SSH key, e.g. after a leak:

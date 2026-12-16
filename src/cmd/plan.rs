@@ -101,7 +101,15 @@ impl<'a> WorkspaceApi<'a> {
         if rebuild {
             return Ok(("build", "rebuild, every step runs".into()));
         }
-        let Ok(base) = self.api.client.inspect_image(&sidecar.image).await else {
+        let Ok(base) = self
+            .api
+            .client
+            .inspect_image(
+                &sidecar.image,
+                None::<bollard::query_parameters::InspectImageOptions>,
+            )
+            .await
+        else {
             return Ok(("build", "base image not present".into()));
         };
         let steps = run_all(

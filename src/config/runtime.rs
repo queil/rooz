@@ -458,7 +458,7 @@ impl RuntimeConfig {
         .expect("a runtime config serializes");
         // serde_json's maps are sorted, so the text is the same for the same definition
         let digest = Sha256::digest(definition.to_string());
-        format!("{:x}", digest)[..16].to_string()
+        hex::encode(digest)[..16].to_string()
     }
 
     pub fn vpn_containers(&self) -> Vec<String> {

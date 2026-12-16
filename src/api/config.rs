@@ -13,7 +13,7 @@ use crate::{
     util::{labels::Labels, sh},
 };
 
-use age::x25519::Identity;
+use crate::api::crypt::Identity;
 use colored::Colorize;
 
 use super::{Api, ConfigApi};

@@ -1,6 +1,6 @@
 use super::config::RoozCfg;
+use crate::api::crypt::Identity;
 use crate::{api::ConfigApi, model::types::AnyError};
-use age::x25519::Identity;
 use indexmap::IndexMap;
 
 impl<'a> ConfigApi<'a> {
@@ -32,7 +32,7 @@ impl<'a> ConfigApi<'a> {
             for (k, v) in edited_secrets {
                 encrypted_secrets.insert(
                     k.to_string(),
-                    self.crypt.encrypt(v.to_string(), &identity.to_public())?,
+                    self.crypt.encrypt_for(v.to_string(), identity)?,
                 );
             }
         };
