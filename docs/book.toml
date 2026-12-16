@@ -13,7 +13,11 @@ no-section-label = true
 default-theme = "light"
 preferred-dark-theme = "navy"
 additional-css = ["theme/rooz.css"]
-additional-js = ["theme/version.js", "theme/home.js"]
+additional-js = ["theme/version.js", "theme/home.js", "theme/search.js"]
+
+[output.html.search]
+enable = true
+use-boolean-and = true
 
 [output.html.print]
 enable = false

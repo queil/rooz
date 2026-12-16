@@ -64,3 +64,19 @@ The only way out for the containers that peer with it. It speaks HTTP `CONNECT` 
 * `learn`: let through, logged as `learn`, what `allow` and `ports` would refuse: to find out what a
   client needs. The server-name check still applies, plain HTTP is still refused, and an `inject`
   host on a port outside `ports` is still refused: learning never sends a credential somewhere new.
+
+## `joey forward <port>:<host>:<port>...`
+
+Ports of other containers on this one's loopback. rooz runs it in a container of its own in the work
+container's network namespace, for a sidecar's `forward:`, so a client in the workspace dials
+`127.0.0.1:<port>` (or `[::1]:<port>` where the namespace has IPv6) and reaches `<host>:<port>`.
+
+```sh
+joey forward 5432:db:5432 6379:cache:6379
+```
+
+* Every port is bound before any is served: a port already taken stops it, with nothing served.
+* `<host>` is resolved for each connection, so a sidecar that was recreated with another address is
+  still reached. A connection it cannot reach is closed and logged to stderr.
+* Each listener is a line on stdout at startup: `joey forward listening on 127.0.0.1:5432 -> db:5432`.
+* A spec that isn't `<port>:<host>:<port>` with ports `1`-`65535` exits `2` with the usage.

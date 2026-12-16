@@ -447,6 +447,58 @@ table tbody tr:last-child td {
     border-radius: var(--radius);
 }
 
+/* search toggle with a label (theme/search.js) */
+
+#mdbook-search-toggle.rooz-search {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    width: auto;
+    margin-left: 6px;
+    padding: 0 8px 0 10px;
+    height: 30px;
+    border: 1px solid var(--searchbar-border-color);
+    border-radius: var(--radius);
+    background: var(--searchbar-bg);
+    color: var(--muted);
+    font-size: 0.8em;
+    transition: color 0.15s, border-color 0.15s;
+}
+
+#mdbook-search-toggle.rooz-search:hover,
+#mdbook-search-toggle.rooz-search[aria-expanded="true"] {
+    color: var(--accent);
+    border-color: var(--accent);
+}
+
+#mdbook-search-toggle.rooz-search .rooz-search-label {
+    min-width: 7em;
+    text-align: left;
+}
+
+#mdbook-search-toggle.rooz-search kbd {
+    padding: 0 6px;
+    border: 1px solid var(--code-border);
+    border-radius: 4px;
+    font-family: var(--mono-font);
+    font-size: 0.9em;
+    line-height: 1.5;
+}
+
+/* phones: the icon only */
+@media (max-width: 600px) {
+    #mdbook-search-toggle.rooz-search {
+        padding: 0 8px;
+        border: none;
+        background: none;
+    }
+
+    #mdbook-search-toggle.rooz-search .rooz-search-label,
+    #mdbook-search-toggle.rooz-search kbd {
+        display: none;
+    }
+}
+
 /* version badge (theme/version.js) */
 
 .right-buttons {
