@@ -180,7 +180,15 @@ impl TestEnv {
 
     /// Pulls `image` unless the engine has it: creating a container through the API does not.
     pub async fn ensure_image(&self, image: &str) {
-        if self.docker.inspect_image(image).await.is_ok() {
+        if self
+            .docker
+            .inspect_image(
+                image,
+                None::<bollard::query_parameters::InspectImageOptions>,
+            )
+            .await
+            .is_ok()
+        {
             return;
         }
         let mut pull = self.docker.create_image(

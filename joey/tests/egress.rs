@@ -62,15 +62,20 @@ fn rand_suffix() -> u64 {
         .as_nanos() as u64
 }
 
+fn provider() -> Arc<rustls::crypto::CryptoProvider> {
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
+}
+
 // An HTTPS server for `localhost` that answers with the path and the request headers it got,
 // and counts the connections it accepted.
 async fn upstream(ca: &Ca) -> (u16, Arc<AtomicUsize>) {
-    let _ = rustls::crypto::ring::default_provider().install_default();
     let mut p = CertificateParams::new(vec!["localhost".to_string()]).unwrap();
     p.distinguished_name.push(DnType::CommonName, "localhost");
     let key = KeyPair::generate().unwrap();
     let cert = p.signed_by(&key, &ca.issuer).unwrap();
-    let mut tls = rustls::ServerConfig::builder()
+    let mut tls = rustls::ServerConfig::builder_with_provider(provider())
+        .with_safe_default_protocol_versions()
+        .unwrap()
         .with_no_client_auth()
         .with_single_cert(
             vec![cert.der().clone()],
@@ -151,7 +156,9 @@ async fn get(
     roots
         .add(CertificateDer::from_pem_slice(root.as_bytes()).unwrap())
         .unwrap();
-    let mut cfg = rustls::ClientConfig::builder()
+    let mut cfg = rustls::ClientConfig::builder_with_provider(provider())
+        .with_safe_default_protocol_versions()
+        .unwrap()
         .with_root_certificates(roots)
         .with_no_client_auth();
     cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
@@ -159,6 +166,13 @@ async fn get(
         .connect(ServerName::try_from(sni.to_string()).unwrap(), s)
         .await
         .map_err(|e| e.to_string())?;
+    assert_eq!(
+        tls.get_ref()
+            .1
+            .negotiated_key_exchange_group()
+            .map(|g| g.name()),
+        Some(rustls::NamedGroup::X25519MLKEM768)
+    );
     let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tls))
         .await
         .map_err(|e| e.to_string())?;
