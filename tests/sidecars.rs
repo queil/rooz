@@ -816,18 +816,20 @@ async fn each_inline_file_belongs_to_its_own_container() {
     cleanup(&env, &key, &cfg_path);
 }
 
-// A sidecar's 'forward:' ports are on the work container's own 127.0.0.1, and stay there when the
-// work container stops and starts again, or restarts alone: the forwarder lives in its network
-// namespace. The forwarder is joey: ROOZ_EGRESS_IMAGE names a build of it that is not released yet.
+// 'forward:' puts a sidecar's ports on the 127.0.0.1 of the work container, or of a sidecar that
+// peers with it, and they stay there when that container stops and starts again, or restarts alone:
+// its forwarder lives in its network namespace. The forwarder is joey: ROOZ_EGRESS_IMAGE names a
+// build of it that is not released yet.
 #[tokio::test]
-async fn forwarded_sidecar_ports_are_on_the_work_containers_loopback() {
+async fn forwarded_ports_are_on_the_consumers_loopback() {
     let Some(env) = TestEnv::from_env() else {
         return;
     };
     let key = unique_key("sc-fwd");
+    let agent = format!("{}_agent", key);
     let cfg_path = write_cfg(
         &key,
-        "image: alpine:latest\nsidecars:\n  svc:\n    image: alpine:latest\n    command: [sh, -c]\n    args: [\"while true; do echo hi | nc -l -p 5000; done\"]\n    forward: [5000]\n",
+        "image: alpine:latest\nforward:\n  svc: [5000]\nsidecars:\n  svc:\n    image: alpine:latest\n    command: [sh, -c]\n    args: [\"while true; do echo hi | nc -l -p 5000; done\"]\n  agent:\n    image: alpine:latest\n    command: [sleep]\n    args: [infinity]\n    peers: [svc]\n    forward:\n      svc: [5000]\n",
     );
     env.rooz()
         .args(["system", "init", "--force"])
@@ -840,78 +842,100 @@ async fn forwarded_sidecar_ports_are_on_the_work_containers_loopback() {
         .assert()
         .success();
     let plan = String::from_utf8_lossy(&out.get_output().stdout).to_string();
-    assert!(
-        plan.contains("create   forward   127.0.0.1:5000  svc:5000"),
-        "{}",
-        plan
-    );
+    for line in [
+        "create   forward   work-forward  127.0.0.1:5000 -> svc:5000",
+        "create   forward   agent-forward  127.0.0.1:5000 -> svc:5000",
+    ] {
+        assert!(plan.contains(line), "{}", plan);
+    }
 
     env.rooz()
         .args(["new", &key, "--config", &cfg_path])
         .assert()
         .success();
     // the service may still be starting: a few tries
-    let dial = || async {
-        for _ in 0..20 {
-            if env
-                .exec_code_as(
-                    &key,
-                    None,
-                    vec![
-                        "sh",
-                        "-c",
-                        "nc -w 3 127.0.0.1 5000 </dev/null | grep -qx hi",
-                    ],
-                )
-                .await
-                == 0
-            {
-                return true;
+    let dial = |container: String| {
+        let env = &env;
+        async move {
+            for _ in 0..20 {
+                if env
+                    .exec_code_as(
+                        &container,
+                        None,
+                        vec![
+                            "sh",
+                            "-c",
+                            "nc -w 3 127.0.0.1 5000 </dev/null | grep -qx hi",
+                        ],
+                    )
+                    .await
+                    == 0
+                {
+                    return true;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            false
         }
-        false
     };
-    assert!(dial().await, "not forwarded after new");
+    assert!(dial(key.clone()).await, "work: not forwarded after new");
+    assert!(dial(agent.clone()).await, "agent: not forwarded after new");
 
     env.rooz().args(["stop", &key]).assert().success();
     env.rooz().args(["start", &key]).assert().success();
-    assert!(dial().await, "not forwarded after stop and start");
+    assert!(
+        dial(key.clone()).await,
+        "work: not forwarded after stop and start"
+    );
+    assert!(
+        dial(agent.clone()).await,
+        "agent: not forwarded after stop and start"
+    );
 
-    // the work container alone: the forwarder must follow it into its new network namespace
+    // the work container alone: its forwarder must follow it into its new network namespace
     env.rooz().args(["restart", &key]).assert().success();
     assert!(
-        dial().await,
-        "not forwarded after the work container restarted"
+        dial(key.clone()).await,
+        "work: not forwarded after the work container restarted"
+    );
+    assert!(
+        dial(agent.clone()).await,
+        "agent: not forwarded after the work container restarted"
     );
 
-    // stopped behind rooz's back and started by 'rooz exec': the forwarder follows it too
-    env.docker
-        .stop_container(
-            &key,
-            None::<bollard::query_parameters::StopContainerOptions>,
-        )
-        .await
-        .unwrap();
-    env.rooz()
-        .args(["exec", &key, "--", "true"])
-        .assert()
-        .success();
-    assert!(
-        dial().await,
-        "not forwarded after 'rooz exec' started the work container"
-    );
+    // stopped behind rooz's back and started by 'rooz exec': the forwarder follows each
+    for (container, label) in [(key.clone(), "work"), (agent.clone(), "agent")] {
+        env.docker
+            .stop_container(
+                &container,
+                None::<bollard::query_parameters::StopContainerOptions>,
+            )
+            .await
+            .unwrap();
+        env.rooz()
+            .args(["exec", &key, "--container", label, "--", "true"])
+            .assert()
+            .success();
+        assert!(
+            dial(container).await,
+            "{}: not forwarded after 'rooz exec' started it",
+            label
+        );
+    }
 
-    let logs = env
-        .rooz()
-        .args(["logs", &key, "-c", "forward"])
-        .output()
-        .unwrap();
-    assert!(
-        String::from_utf8_lossy(&logs.stdout).contains("127.0.0.1:5000 -> svc:5000"),
-        "{}",
-        String::from_utf8_lossy(&logs.stdout)
-    );
+    for forwarder in ["work-forward", "agent-forward"] {
+        let logs = env
+            .rooz()
+            .args(["logs", &key, "-c", forwarder])
+            .output()
+            .unwrap();
+        assert!(
+            String::from_utf8_lossy(&logs.stdout).contains("127.0.0.1:5000 -> svc:5000"),
+            "{}: {}",
+            forwarder,
+            String::from_utf8_lossy(&logs.stdout)
+        );
+    }
 
     cleanup(&env, &key, &cfg_path);
 }

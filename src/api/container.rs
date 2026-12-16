@@ -602,6 +602,7 @@ impl<'a> ContainerApi<'a> {
         self.client
             .start_container(container_id, None::<StartContainerOptions>)
             .await
+            .map(|_| ())
     }
 
     async fn make_one_shot(

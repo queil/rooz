@@ -24,7 +24,7 @@ pub struct Checkpoints {
 fn hash(value: &impl Debug) -> String {
     let mut hasher = Sha256::new();
     hasher.update(format!("{:?}", value));
-    format!("{:x}", hasher.finalize())
+    hex::encode(hasher.finalize())
 }
 
 impl Checkpoints {
@@ -63,7 +63,10 @@ impl Checkpoints {
             };
             let mut expected = self.labels();
             expected.append(Labels::build_key(&key));
-            let carried = match client.inspect_image(id).await {
+            let carried = match client
+                .inspect_image(id, None::<bollard::query_parameters::InspectImageOptions>)
+                .await
+            {
                 Ok(inspect) if same_id(inspect.id.as_deref(), id) => {
                     inspect.config.and_then(|c| c.labels).unwrap_or_default()
                 }

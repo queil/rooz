@@ -15,9 +15,11 @@ pub const EGRESS_IMAGE_ENV: &str = "ROOZ_EGRESS_IMAGE";
 pub fn joey_image() -> String {
     std::env::var(EGRESS_IMAGE_ENV).unwrap_or_else(|_| EGRESS_IMAGE.to_string())
 }
-// The container that puts the sidecars' 'forward:' ports on the work container's 127.0.0.1. It is
-// addressed like a sidecar of that name, which no sidecar may take while it exists.
-pub const FORWARDER: &str = "forward";
+// The container that puts a container's 'forward:' ports on its 127.0.0.1. It is addressed like a
+// sidecar of that name, which no sidecar may take while it exists.
+pub fn forwarder(consumer: &str) -> String {
+    format!("{}-forward", consumer)
+}
 // joey needs no account; the uid it runs as
 pub const JOEY_UID: &str = "65532";
 pub const DEFAULT_SHELL: &str = "sh";

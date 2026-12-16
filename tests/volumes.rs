@@ -803,7 +803,7 @@ async fn secrets_are_masked_in_the_persisted_runtime_config() {
     let key = unique_key("vol-secret");
     let marker = "e2e-secret-MARKER-7f3a";
 
-    let identity = age::x25519::Identity::generate();
+    let identity = age::pq::Identity::generate();
     let encrypted = CryptApi {}
         .encrypt(marker.to_string(), &identity.to_public())
         .expect("encrypt");
@@ -901,7 +901,7 @@ async fn secrets_expand_through_bases_only_from_a_trusted_dir() {
     let key = unique_key("vol-trusted");
     let marker = "e2e-trusted-MARKER-31c9";
 
-    let identity = age::x25519::Identity::generate();
+    let identity = age::pq::Identity::generate();
     let encrypted = CryptApi {}
         .encrypt(marker.to_string(), &identity.to_public())
         .expect("encrypt");
@@ -1101,7 +1101,7 @@ async fn dry_run_masks_secrets_wherever_they_land() {
     let key = unique_key("vol-dry-mask");
     let marker = "e2emarker31c9";
 
-    let identity = age::x25519::Identity::generate();
+    let identity = age::pq::Identity::generate();
     let encrypted = CryptApi {}
         .encrypt(marker.to_string(), &identity.to_public())
         .expect("encrypt");

@@ -1,5 +1,6 @@
 use crate::{
     api::WorkspaceApi,
+    constants,
     model::types::AnyError,
     util::labels::{Labels, WORK_ROLE},
 };
@@ -25,7 +26,8 @@ impl<'a> WorkspaceApi<'a> {
                 print!("Starting container: {} ... ", cname);
                 self.api.container.start(cid).await?;
                 println!("{}", "OK".green());
-                self.restart_forwarder(workspace_key).await?;
+                self.restart_forwarder(workspace_key, constants::DEFAULT_CONTAINER_NAME)
+                    .await?;
             } else {
                 eprintln!("Workspace not found {}", workspace_key);
             }

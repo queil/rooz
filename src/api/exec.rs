@@ -171,7 +171,7 @@ impl<'a> ExecApi<'a> {
                     let raw_mode = RawMode::enable()?;
 
                     let stdin_reader = std::io::stdin();
-                    let async_stdin = AsyncFd::new(stdin_reader)?;
+                    let async_stdin = unsafe { AsyncFd::register(stdin_reader) }?;
 
                     let mut buffer = [0; 1024];
                     let (s, mut r) = broadcast::channel::<bool>(1);

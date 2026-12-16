@@ -8,6 +8,42 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases before 0.159.0 predate this
 file - see the git history.
 
+## [0.179.0] - 2026-12-16
+
+### Added
+
+- `rooz config rekey --from <old key> <config>...` encrypts config files' secrets again for the
+  current age identity, after `rooz system init --force` replaced it: an x25519 identity for a
+  post-quantum one, or a leaked one. Only the ciphertext changes, and no file is written unless every
+  secret in every file rekeys and decrypts to what it was.
+
+### Changed
+
+- `forward:` is declared by the container that dials the ports, not the sidecar that serves them,
+  so a sidecar gets its peers' ports on its own `127.0.0.1` too: an agent sidecar reaching
+  docker-in-docker on `localhost`. Top-level `forward: {dkr: [1433]}` is the work container's; a
+  sidecar's `forward: {dkr: [1433]}` its own, from its `peers` only. Each container that forwards gets
+  its own forwarder, `<workspace>_<container>-forward` (`work-forward` in `rooz logs -c`, was
+  `forward`). Breaking: a sidecar's `forward: [1433]` list is refused; move it to the top level as
+  `forward: {<sidecar>: [1433]}`. A workspace made with it keeps its forwarder until `rooz update`.
+- `rooz system init` makes a post-quantum age identity (`AGE-SECRET-KEY-PQ-1...`, ML-KEM-768 with
+  X25519). An x25519 identity from before, in the key file or passed with `--age-identity`, keeps
+  decrypting and encrypting as it did.
+- joey's egress proxy does TLS with aws-lc instead of ring, and prefers the post-quantum
+  X25519MLKEM768 key exchange on both legs of an intercepted connection.
+
+### Security
+
+- Dependencies upgraded, among them `serde_json` 1.0.157 (RUSTSEC-2026-0649, -0650, -0659), `url`
+  2.5.9 (RUSTSEC-2026-0592), `crypto-bigint` 0.7 (RUSTSEC-2026-0387), `curve25519-dalek` 5.1
+  (RUSTSEC-2026-0620), and `tokio` 1.54.2 past its unsoundness advisory; `rustix` and `heapless`,
+  with theirs, are no longer used. `cargo audit` reports no vulnerabilities in rooz or joey.
+- YAML goes through `yaml_serde`, the YAML organization's maintained continuation of the archived
+  `serde_yaml`, with the same behaviour: `unsafe-libyaml` (RUSTSEC-2024-0449) is gone.
+- An error quoting a config value - a `forward` or sidecar name, a peer, a port - shows its control
+  characters and bidi overrides as `?`: a config from someone else's repository could otherwise send
+  escape sequences to the terminal (clipboard writes, cleared screens, spoofed output).
+
 ## [0.178.0] - 2026-12-10
 
 ### Added

@@ -238,7 +238,7 @@ const LOCAL_ONLY: &str = "-c protocol.allow=never -c protocol.file.allow=always"
 fn mirror_dir(root: &str, url: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(url);
-    format!("{}/{}.git", root, &format!("{:x}", hasher.finalize())[..16])
+    format!("{}/{}.git", root, &hex::encode(hasher.finalize())[..16])
 }
 
 // The mirrors sit in a volume every workspace of the operator shares, and a 'file://' URL names

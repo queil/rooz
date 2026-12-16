@@ -101,7 +101,15 @@ impl<'a> WorkspaceApi<'a> {
         if rebuild {
             return Ok(("build", "rebuild, every step runs".into()));
         }
-        let Ok(base) = self.api.client.inspect_image(&sidecar.image).await else {
+        let Ok(base) = self
+            .api
+            .client
+            .inspect_image(
+                &sidecar.image,
+                None::<bollard::query_parameters::InspectImageOptions>,
+            )
+            .await
+        else {
             return Ok(("build", "base image not present".into()));
         };
         let steps = run_all(
@@ -309,14 +317,16 @@ impl<'a> WorkspaceApi<'a> {
         }
 
         // one line per port: '<port>:<sidecar>:<port>' is what joey takes
-        for f in crate::api::workspace::forward::forward_args(&cfg.sidecars) {
-            if let Some((port, to)) = f.split_once(':') {
-                plan.push(
-                    "create",
-                    "forward",
-                    &format!("127.0.0.1:{}", port),
-                    to.into(),
-                );
+        for (consumer, forwards) in crate::config::runtime::forwards(cfg) {
+            for f in forwards {
+                if let Some((port, to)) = f.split_once(':') {
+                    plan.push(
+                        "create",
+                        "forward",
+                        &constants::forwarder(&consumer),
+                        format!("127.0.0.1:{} -> {}", port, to),
+                    );
+                }
             }
         }
 

@@ -45,11 +45,12 @@ struct Inner {
     config: Config,
     mint: Option<Mint>,
     upstream: Arc<rustls::ClientConfig>,
+    provider: Arc<rustls::crypto::CryptoProvider>,
 }
 
 impl Proxy {
     pub fn new(config: Config) -> Result<Self, String> {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let mint = match &config.ca {
             Some(ca) => {
                 let read =
@@ -70,7 +71,9 @@ impl Proxy {
                     .map_err(|e| format!("upstream_roots {}: {}", path, e))?;
             }
         }
-        let mut upstream = rustls::ClientConfig::builder()
+        let mut upstream = rustls::ClientConfig::builder_with_provider(provider.clone())
+            .with_safe_default_protocol_versions()
+            .map_err(|e| e.to_string())?
             .with_root_certificates(roots)
             .with_no_client_auth();
         upstream.alpn_protocols = vec![b"http/1.1".to_vec()];
@@ -79,6 +82,7 @@ impl Proxy {
                 config,
                 mint,
                 upstream: Arc::new(upstream),
+                provider,
             }),
         })
     }
@@ -263,7 +267,9 @@ impl Proxy {
             .as_ref()
             .ok_or_else(|| io::Error::other("inject without a ca"))?;
         let key = mint.for_host(host).map_err(io::Error::other)?;
-        let mut tls = rustls::ServerConfig::builder()
+        let mut tls = rustls::ServerConfig::builder_with_provider(self.inner.provider.clone())
+            .with_safe_default_protocol_versions()
+            .map_err(io::Error::other)?
             .with_no_client_auth()
             .with_cert_resolver(Arc::new(Fixed(key)));
         tls.alpn_protocols = vec![b"http/1.1".to_vec()];

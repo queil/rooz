@@ -6,7 +6,7 @@ use crate::model::types::{TargetDir, VolumeFilesSpec};
 use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
@@ -30,8 +30,25 @@ pub struct RoozSidecarRuntime {
     pub install: Option<InstallSpec>,
     #[serde(default)]
     pub peers: Vec<String>,
-    #[serde(default)]
-    pub forward: Vec<u16>,
+    #[serde(default, deserialize_with = "forward_or_legacy")]
+    pub forward: BTreeMap<String, Vec<u16>>,
+}
+
+// 0.178.0 stored a sidecar's 'forward' as the list of its own ports the work container reached.
+// That model is gone; a workspace made then keeps parsing, without its forwards, until 'rooz update'.
+fn forward_or_legacy<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<BTreeMap<String, Vec<u16>>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Stored {
+        Map(BTreeMap<String, Vec<u16>>),
+        Legacy(#[allow(dead_code)] Vec<u16>),
+    }
+    Ok(match Stored::deserialize(d)? {
+        Stored::Map(m) => m,
+        Stored::Legacy(_) => BTreeMap::new(),
+    })
 }
 
 pub const ROOZ_META_PREFIX: &str = "ROOZ_META_";
@@ -105,53 +122,128 @@ pub fn validate_mount_target(container: &str, target: &str) -> Result<(), AnyErr
     Ok(())
 }
 
-// A port a sidecar forwards is the port the work container dials on 127.0.0.1 and the sidecar's
-// own: the same number on both sides
-fn forward_port(sidecar: &str, port: &str) -> Result<u16, AnyError> {
-    port.parse::<u16>().ok().filter(|p| *p != 0).ok_or_else(|| {
-        format!(
-            "sidecar '{}': 'forward' takes port numbers (1-65535), not '{}'",
-            sidecar, port
-        )
-        .into()
-    })
+// A forwarded port is the one the consumer dials on 127.0.0.1 and the sidecar's own: the same
+// number on both sides
+fn forward_ports(
+    consumer: &str,
+    forward: &Option<indexmap::IndexMap<String, Vec<String>>>,
+) -> Result<BTreeMap<String, Vec<u16>>, AnyError> {
+    forward
+        .iter()
+        .flatten()
+        .map(|(sidecar, ports)| {
+            let ports = ports
+                .iter()
+                .map(|p| {
+                    p.parse::<u16>().ok().filter(|p| *p != 0).ok_or_else(|| {
+                        format!(
+                            "{}: 'forward' takes port numbers (1-65535), not '{}'",
+                            consumer, p
+                        )
+                        .into()
+                    })
+                })
+                .collect::<Result<Vec<_>, AnyError>>()?;
+            Ok((sidecar.clone(), ports))
+        })
+        .collect()
 }
 
-// The forwarded ports all land on the work container's loopback: one port, one sidecar, and none
-// the work container publishes itself
-fn validate_forwards(
-    sidecars: &HashMap<String, RoozSidecarRuntime>,
-    work_ports: &HashMap<String, Option<String>>,
-) -> Result<(), AnyError> {
-    if sidecars.values().any(|s| !s.forward.is_empty())
-        && sidecars.contains_key(constants::FORWARDER)
-    {
-        return Err(format!(
-            "a sidecar named '{}' is refused while sidecars forward ports: the container that \
-             forwards them takes that name",
-            constants::FORWARDER
-        )
-        .into());
-    }
-    let mut names = sidecars.keys().collect::<Vec<_>>();
+// Every container that forwards ports, with joey's '<port>:<sidecar>:<port>' arguments for each:
+// the work container first, then the sidecars by name
+pub fn forwards(cfg: &RuntimeConfig) -> Vec<(String, Vec<String>)> {
+    let args = |forward: &BTreeMap<String, Vec<u16>>| {
+        forward
+            .iter()
+            .flat_map(|(sidecar, ports)| {
+                ports
+                    .iter()
+                    .map(move |p| format!("{}:{}:{}", p, sidecar, p))
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut names = cfg.sidecars.keys().collect::<Vec<_>>();
     names.sort();
-    let mut taken = HashMap::<u16, &str>::new();
-    for name in names {
-        for port in &sidecars[name].forward {
-            if let Some(other) = taken.insert(*port, name) {
+    std::iter::once((
+        constants::DEFAULT_CONTAINER_NAME.to_string(),
+        args(&cfg.forward),
+    ))
+    .chain(
+        names
+            .into_iter()
+            .map(|n| (n.clone(), args(&cfg.sidecars[n].forward))),
+    )
+    .filter(|(_, a)| !a.is_empty())
+    .collect()
+}
+
+// A container forwards only from sidecars it can reach anyway - the work container from any, a
+// sidecar from its peers - so a forward never opens a path the networks don't. Its ports all land
+// on its one loopback: each from one sidecar, and none it publishes itself.
+fn validate_forwards(cfg: &RuntimeConfig) -> Result<(), AnyError> {
+    let consumers = forwards(cfg);
+    for (consumer, _) in &consumers {
+        let name = constants::forwarder(consumer);
+        if cfg.sidecars.contains_key(&name) {
+            return Err(format!(
+                "a sidecar named '{}' is refused: the container that forwards ports for '{}' takes that name",
+                name, consumer
+            )
+            .into());
+        }
+    }
+    let work = constants::DEFAULT_CONTAINER_NAME;
+    for (consumer, _) in &consumers {
+        let (forward, published, peers) = if consumer == work {
+            (&cfg.forward, cfg.ports.clone(), None)
+        } else {
+            let s = &cfg.sidecars[consumer];
+            let mut published = HashMap::new();
+            RoozCfg::parse_ports(&mut published, s.ports.clone())?;
+            (&s.forward, published, Some(&s.peers))
+        };
+        let who = if consumer == work {
+            "the work container".to_string()
+        } else {
+            format!("sidecar '{}'", consumer)
+        };
+        let mut taken = HashMap::<u16, &str>::new();
+        for (sidecar, ports) in forward {
+            let Some(target) = cfg.sidecars.get(sidecar) else {
                 return Err(format!(
-                    "port {} is forwarded by both sidecar '{}' and sidecar '{}': the work \
-                     container has one 127.0.0.1:{}",
-                    port, other, name, port
+                    "{} forwards from '{}', which is not a sidecar of this workspace",
+                    who, sidecar
+                )
+                .into());
+            };
+            if sidecar == consumer {
+                return Err(format!("{} cannot forward from itself", who).into());
+            }
+            if let Some(peers) = peers
+                && !peers.contains(sidecar)
+                && !target.peers.contains(consumer)
+            {
+                return Err(format!(
+                    "{} forwards from '{}', which it cannot reach: add '{}' to its peers",
+                    who, sidecar, sidecar
                 )
                 .into());
             }
-            if work_ports.contains_key(&port.to_string()) {
-                return Err(format!(
-                    "sidecar '{}' forwards port {}, which the work container publishes itself",
-                    name, port
-                )
-                .into());
+            for port in ports {
+                if let Some(other) = taken.insert(*port, sidecar) {
+                    return Err(format!(
+                        "{} forwards port {} from both '{}' and '{}': it has one 127.0.0.1:{}",
+                        who, port, other, sidecar, port
+                    )
+                    .into());
+                }
+                if published.contains_key(&port.to_string()) {
+                    return Err(format!(
+                        "{} forwards port {} from '{}', which it publishes itself",
+                        who, port, sidecar
+                    )
+                    .into());
+                }
             }
         }
     }
@@ -210,12 +302,7 @@ impl<'a> TryFrom<(&'a str, &'a RoozSidecar)> for RoozSidecarRuntime {
             install: value.install.clone(),
             uid: value.uid,
             peers: value.peers.clone().unwrap_or_default(),
-            forward: value
-                .forward
-                .iter()
-                .flatten()
-                .map(|p| forward_port(name, p))
-                .collect::<Result<_, _>>()?,
+            forward: forward_ports(&format!("sidecar '{}'", name), &value.forward)?,
         })
     }
 }
@@ -242,6 +329,8 @@ pub struct RuntimeConfig {
     pub real_mounts: HashMap<TargetDir, VolumeFilesSpec>,
     pub install: Option<InstallSpec>,
     pub egress: bool,
+    #[serde(default)]
+    pub forward: BTreeMap<String, Vec<u16>>,
 }
 
 impl Default for RuntimeConfig {
@@ -266,6 +355,7 @@ impl Default for RuntimeConfig {
             real_mounts: HashMap::new(),
             install: None,
             egress: true,
+            forward: BTreeMap::new(),
         }
     }
 }
@@ -458,7 +548,7 @@ impl RuntimeConfig {
         .expect("a runtime config serializes");
         // serde_json's maps are sorted, so the text is the same for the same definition
         let digest = Sha256::digest(definition.to_string());
-        format!("{:x}", digest)[..16].to_string()
+        hex::encode(digest)[..16].to_string()
     }
 
     pub fn vpn_containers(&self) -> Vec<String> {
@@ -666,10 +756,11 @@ impl<'a> TryFrom<&'a RoozCfg> for RuntimeConfig {
                 .into_iter()
                 .collect(),
             install: value.install.clone(),
+            forward: forward_ports("the work container", &value.forward)?,
             ..default
         };
         cfg.validate_data_names()?;
-        validate_forwards(&cfg.sidecars, &cfg.ports)?;
+        validate_forwards(&cfg)?;
         Ok(cfg)
     }
 }
@@ -694,39 +785,85 @@ mod tests {
     }
 
     #[test]
-    fn forwarded_ports_are_numbers_with_one_sidecar_each() {
-        let cfg = try_runtime("sidecars:\n  dkr:\n    image: a\n    forward: [1433, \"6379\"]\n")
-            .unwrap();
-        assert_eq!(cfg.sidecars["dkr"].forward, vec![1433, 6379]);
+    fn forwards_are_ports_of_reachable_sidecars() {
+        let cfg = try_runtime(
+            "forward:\n  dkr: [1433]\nsidecars:\n  agent:\n    image: a\n    peers: [proxy]\n    forward:\n      dkr: [1433, \"6379\"]\n      proxy: [9124]\n  dkr:\n    image: a\n    peers: [agent]\n  proxy:\n    image: a\n",
+        )
+        .unwrap();
+        assert_eq!(cfg.forward["dkr"], vec![1433]);
+        assert_eq!(cfg.sidecars["agent"].forward["dkr"], vec![1433, 6379]);
+        assert_eq!(
+            forwards(&cfg),
+            vec![
+                ("work".to_string(), vec!["1433:dkr:1433".to_string()]),
+                (
+                    "agent".to_string(),
+                    vec![
+                        "1433:dkr:1433".to_string(),
+                        "6379:dkr:6379".into(),
+                        "9124:proxy:9124".into()
+                    ]
+                ),
+            ]
+        );
         for (yaml, needle) in [
             (
-                "sidecars:\n  dkr:\n    image: a\n    forward: [0]\n",
+                "forward:\n  dkr: [0]\nsidecars:\n  dkr:\n    image: a\n",
                 "port numbers",
             ),
             (
-                "sidecars:\n  dkr:\n    image: a\n    forward: [70000]\n",
+                "forward:\n  dkr: [70000]\nsidecars:\n  dkr:\n    image: a\n",
                 "port numbers",
             ),
             (
-                "sidecars:\n  dkr:\n    image: a\n    forward: [\"1433:1433\"]\n",
+                "forward:\n  dkr: [\"1433:1433\"]\nsidecars:\n  dkr:\n    image: a\n",
                 "port numbers",
             ),
             (
-                "sidecars:\n  a:\n    image: a\n    forward: [1433]\n  b:\n    image: a\n    forward: [1433]\n",
-                "both sidecar 'a' and sidecar 'b'",
+                "forward:\n  nope: [1433]\n",
+                "not a sidecar of this workspace",
             ),
             (
-                "ports: [\"8080:1433\"]\nsidecars:\n  dkr:\n    image: a\n    forward: [1433]\n",
+                "forward:\n  a: [1433]\n  b: [1433]\nsidecars:\n  a:\n    image: a\n  b:\n    image: a\n",
+                "from both 'a' and 'b'",
+            ),
+            (
+                "ports: [\"8080:1433\"]\nforward:\n  dkr: [1433]\nsidecars:\n  dkr:\n    image: a\n",
                 "publishes itself",
             ),
             (
-                "sidecars:\n  forward:\n    image: a\n  dkr:\n    image: a\n    forward: [1433]\n",
-                "named 'forward'",
+                "sidecars:\n  agent:\n    image: a\n    forward:\n      dkr: [1433]\n  dkr:\n    image: a\n",
+                "cannot reach: add 'dkr' to its peers",
+            ),
+            (
+                "sidecars:\n  agent:\n    image: a\n    forward:\n      agent: [1433]\n",
+                "cannot forward from itself",
+            ),
+            (
+                "sidecars:\n  agent:\n    image: a\n    ports: [\"1433\"]\n    peers: [dkr]\n    forward:\n      dkr: [1433]\n  dkr:\n    image: a\n",
+                "publishes itself",
+            ),
+            (
+                "forward:\n  dkr: [1433]\nsidecars:\n  work-forward:\n    image: a\n  dkr:\n    image: a\n",
+                "named 'work-forward'",
             ),
         ] {
             let err = try_runtime(yaml).unwrap_err().to_string();
             assert!(err.contains(needle), "{}: {}", yaml, err);
         }
+    }
+
+    #[test]
+    fn a_sidecar_forward_stored_by_0_178_still_parses() {
+        let yaml = "sidecars:\n  svc:\n    image: a\n";
+        let stored = try_runtime(yaml)
+            .unwrap()
+            .to_string()
+            .unwrap()
+            .replace("    forward: {}", "    forward: [5000]");
+        assert!(stored.contains("forward: [5000]"), "{}", stored);
+        let parsed = RuntimeConfig::from_string(stored).unwrap();
+        assert!(parsed.sidecars["svc"].forward.is_empty());
     }
 
     #[test]

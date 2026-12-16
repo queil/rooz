@@ -442,7 +442,7 @@ pub fn build_key(
 ) -> String {
     let mut hasher = Sha256::new();
     hasher.update(format!("{:?}", (base_image_id, uid, steps, command, args)));
-    format!("{:x}", hasher.finalize())
+    hex::encode(hasher.finalize())
 }
 
 // every failure, not just the first: all of them ran to the end
