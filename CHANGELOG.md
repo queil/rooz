@@ -24,6 +24,8 @@ file - see the git history.
   2.5.9 (RUSTSEC-2026-0592), `crypto-bigint` 0.7 (RUSTSEC-2026-0387), `curve25519-dalek` 5.1
   (RUSTSEC-2026-0620), and `tokio` 1.54.2 past its unsoundness advisory; `rustix` and `heapless`,
   with theirs, are no longer used. `cargo audit` reports no vulnerabilities in rooz or joey.
+- YAML goes through `yaml_serde`, the YAML organization's maintained continuation of the archived
+  `serde_yaml`, with the same behaviour: `unsafe-libyaml` (RUSTSEC-2024-0449) is gone.
 
 ## [0.178.0] - 2026-12-10
 
