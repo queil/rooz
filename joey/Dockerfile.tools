@@ -1,7 +1,7 @@
 # What rooz's one-shot containers need around the binary: a shell, git and an ssh client.
 # The base is pinned to the digest of the multi-arch index, so the release does not depend on what
 # the tag points to on the day it is built; dependabot proposes the next digest.
-FROM docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM docker.io/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 ARG SOURCE=https://github.com/queil/rooz
 LABEL org.opencontainers.image.source=$SOURCE \
       org.opencontainers.image.description="rooz's helper with sh, git and openssh-client"
