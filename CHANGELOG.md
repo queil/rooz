@@ -12,6 +12,10 @@ file - see the git history.
 
 ### Fixed
 
+- A dropped `rooz enter` session no longer keeps running in the container after rooz reconnects:
+  rooz hangs it up, as a terminal would. Left running, every drop added a client to a terminal
+  multiplexer such as zellij, which then shrank to the smallest, long-gone one. A brief drop no longer
+  ends `rooz enter` as if the shell had exited.
 - `rooz enter` sessions start at the terminal's size, including after a reconnect, instead of
   sometimes staying at 80x24: the size is set when the session is created and the resize is retried
   until the engine accepts it.

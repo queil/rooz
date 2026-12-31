@@ -17,7 +17,7 @@ use crate::{
     config::{config::ConfigType, runtime::RuntimeConfig},
     constants::{self},
     model::types::AnyError,
-    util::labels::Labels,
+    util::{id::random_suffix, labels::Labels},
 };
 
 impl<'a> WorkspaceApi<'a> {
@@ -138,6 +138,12 @@ impl<'a> WorkspaceApi<'a> {
 
         let container_id = container.id.as_deref().unwrap();
 
+        let user = if root {
+            Some(constants::ROOT_USER)
+        } else {
+            None
+        };
+        let mut dropped: Vec<String> = Vec::new();
         // the loop here is needed for auto-reconnecting the session
         loop {
             execute!(stdout(), Clear(ClearType::All))?;
@@ -150,6 +156,13 @@ impl<'a> WorkspaceApi<'a> {
                     continue;
                 }
             };
+
+            if !dropped.is_empty() {
+                match self.api.exec.hang_up(container_id, user, &dropped).await {
+                    Ok(_) => dropped.clear(),
+                    Err(e) => log::debug!("Could not hang up dropped sessions: {}", e),
+                }
+            }
 
             if !root {
                 if is_work_container {
@@ -200,6 +213,7 @@ impl<'a> WorkspaceApi<'a> {
                 }
             }
 
+            let session = random_suffix("session");
             match self
                 .api
                 .exec
@@ -207,12 +221,9 @@ impl<'a> WorkspaceApi<'a> {
                     "work",
                     container_id,
                     working_dir,
-                    if root {
-                        Some(constants::ROOT_USER)
-                    } else {
-                        None
-                    },
+                    user,
                     Some(shell_value.iter().map(|v| v.as_str()).collect::<Vec<_>>()),
+                    Some(&session),
                 )
                 .await
             {
@@ -220,6 +231,7 @@ impl<'a> WorkspaceApi<'a> {
                 Err(e) if e.downcast_ref::<ExecExit>().is_some() => return Err(e),
                 Err(e) => {
                     log::debug!("{}", e);
+                    dropped.push(session);
                     sleep(Duration::from_millis(2_000)).await;
                 }
             };

@@ -496,24 +496,9 @@ fn set_pty_size(fd: i32, rows: u16, cols: u16) {
     assert_eq!(unsafe { libc::ioctl(fd, libc::TIOCSWINSZ, &size) }, 0);
 }
 
-#[tokio::test]
-async fn enter_follows_terminal_resize() {
+fn enter_in_pty(docker_host: &str, key: &str, rows: u16, cols: u16) -> (std::process::Child, i32) {
     use std::os::fd::{FromRawFd, OwnedFd};
     use std::os::unix::process::CommandExt;
-
-    let Some(env) = TestEnv::from_env() else {
-        return;
-    };
-    let key = unique_key("int-resize");
-
-    env.rooz()
-        .args(["system", "init", "--force"])
-        .assert()
-        .success();
-    env.rooz()
-        .args(["new", &key, "--image", "alpine:latest"])
-        .assert()
-        .success();
 
     let (mut master, mut slave) = (0, 0);
     let rc = unsafe {
@@ -526,13 +511,13 @@ async fn enter_follows_terminal_resize() {
         )
     };
     assert_eq!(rc, 0, "openpty failed");
-    set_pty_size(master, 33, 101);
+    set_pty_size(master, rows, cols);
 
     let slave_fd = unsafe { OwnedFd::from_raw_fd(slave) };
     // same environment as TestEnv::rooz, on a plain Command so the pty can be wired in
     let mut cmd = Command::new(cargo_bin("rooz"));
-    cmd.args(["enter", &key, "--shell", "sh"])
-        .env("DOCKER_HOST", &env.docker_host)
+    cmd.args(["enter", key, "--shell", "sh"])
+        .env("DOCKER_HOST", docker_host)
         .env("http_proxy", "")
         .env("HTTP_PROXY", "")
         .env(
@@ -552,8 +537,28 @@ async fn enter_follows_terminal_resize() {
             Ok(())
         });
     }
-    let mut child = cmd.spawn().expect("spawn rooz enter");
+    let child = cmd.spawn().expect("spawn rooz enter");
     drop(slave_fd);
+    (child, master)
+}
+
+#[tokio::test]
+async fn enter_follows_terminal_resize() {
+    let Some(env) = TestEnv::from_env() else {
+        return;
+    };
+    let key = unique_key("int-resize");
+
+    env.rooz()
+        .args(["system", "init", "--force"])
+        .assert()
+        .success();
+    env.rooz()
+        .args(["new", &key, "--image", "alpine:latest"])
+        .assert()
+        .success();
+
+    let (mut child, master) = enter_in_pty(&env.docker_host, &key, 33, 101);
 
     let write = |s: &str| unsafe {
         libc::write(master, s.as_ptr().cast(), s.len());
@@ -585,6 +590,123 @@ async fn enter_follows_terminal_resize() {
         after.contains("40 120"),
         "size after resize, pty output:\n{}",
         after
+    );
+
+    write("exit\n");
+    let _ = child.wait();
+    unsafe { libc::close(master) };
+
+    env.rooz().args(["rm", &key, "--force"]).assert().success();
+}
+
+struct CuttableProxy {
+    url: String,
+    conns: std::sync::Arc<std::sync::Mutex<Vec<std::net::TcpStream>>>,
+}
+
+impl CuttableProxy {
+    fn start(docker_host: &str) -> Self {
+        use std::net::{TcpListener, TcpStream};
+        let upstream = docker_host
+            .strip_prefix("tcp://")
+            .expect("a tcp:// engine")
+            .to_string();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("tcp://{}", listener.local_addr().unwrap());
+        let conns = std::sync::Arc::new(std::sync::Mutex::new(Vec::<TcpStream>::new()));
+        let accepted = conns.clone();
+        std::thread::spawn(move || {
+            for client in listener.incoming() {
+                let Ok(client) = client else { continue };
+                let Ok(server) = TcpStream::connect(&upstream) else {
+                    continue;
+                };
+                accepted
+                    .lock()
+                    .unwrap()
+                    .extend([client.try_clone().unwrap(), server.try_clone().unwrap()]);
+                for (mut from, mut to) in [
+                    (client.try_clone().unwrap(), server.try_clone().unwrap()),
+                    (server, client),
+                ] {
+                    std::thread::spawn(move || {
+                        let _ = std::io::copy(&mut from, &mut to);
+                        let _ = to.shutdown(std::net::Shutdown::Both);
+                    });
+                }
+            }
+        });
+        Self { url, conns }
+    }
+
+    fn cut(&self) {
+        for c in self.conns.lock().unwrap().drain(..) {
+            let _ = c.shutdown(std::net::Shutdown::Both);
+        }
+    }
+}
+
+fn enter_sessions(env: &TestEnv, key: &str) -> Vec<String> {
+    let out = env
+        .rooz()
+        .args(["exec", key, "--", "ps", "-o", "pid,ppid,args"])
+        .assert()
+        .success();
+    String::from_utf8_lossy(&out.get_output().stdout)
+        .lines()
+        .filter(|l| {
+            let f = l.split_whitespace().collect::<Vec<_>>();
+            f.len() == 3 && f[1] == "0" && f[2] == "sh"
+        })
+        .map(String::from)
+        .collect()
+}
+
+#[tokio::test]
+async fn a_dropped_session_is_hung_up_on_reconnect() {
+    let Some(env) = TestEnv::from_env() else {
+        return;
+    };
+    let key = unique_key("int-drop");
+
+    env.rooz()
+        .args(["system", "init", "--force"])
+        .assert()
+        .success();
+    env.rooz()
+        .args(["new", &key, "--image", "alpine:latest"])
+        .assert()
+        .success();
+
+    let proxy = CuttableProxy::start(&env.docker_host);
+    let (mut child, master) = enter_in_pty(&proxy.url, &key, 24, 80);
+    let write = |s: &str| unsafe {
+        libc::write(master, s.as_ptr().cast(), s.len());
+    };
+    let answered = |marker: &str| {
+        let mut out = String::new();
+        for _ in 0..30 {
+            write(&format!("echo {}-$((40+2))\n", marker));
+            out.push_str(&read_pty_until(master, &format!("{}-42", marker), 2));
+            if out.contains(&format!("{}-42", marker)) {
+                return true;
+            }
+        }
+        false
+    };
+
+    assert!(answered("first"), "the first session never answered");
+    assert_eq!(enter_sessions(&env, &key).len(), 1);
+
+    proxy.cut();
+
+    assert!(answered("second"), "rooz did not reconnect");
+    let sessions = enter_sessions(&env, &key);
+    assert_eq!(
+        sessions.len(),
+        1,
+        "the dropped session was left running: {:?}",
+        sessions
     );
 
     write("exit\n");
