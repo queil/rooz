@@ -6,11 +6,12 @@ use crate::{
     util::{live, sh},
 };
 use bollard::{
+    Docker,
     container::LogOutput,
     errors::Error,
     exec::{CreateExecOptions, ResizeExecOptions, StartExecResults},
 };
-use bollard_stubs::models::ExecInspectResponse;
+use bollard_stubs::models::{ExecConfig, ExecInspectResponse};
 use futures::{Stream, StreamExt};
 
 use crate::api::checkpoint::Checkpoints;
@@ -139,6 +140,32 @@ async fn log(
     Ok(())
 }
 
+pub const SESSION_ENV: &str = "ROOZ_SESSION";
+
+fn terminal_size() -> Option<(u16, u16)> {
+    crossterm::terminal::size()
+        .ok()
+        .filter(|(width, height)| *width > 0 && *height > 0)
+}
+
+async fn resize_tty(client: &Docker, exec_id: &str) {
+    for attempt in 1..=10 {
+        let Some((width, height)) = terminal_size() else {
+            return;
+        };
+        match client
+            .resize_exec(exec_id, ResizeExecOptions { height, width })
+            .await
+        {
+            Ok(_) => return,
+            Err(e) => {
+                log::debug!("Resize failed (attempt {}): {}", attempt, e);
+                sleep(Duration::from_millis(10 * attempt)).await;
+            }
+        }
+    }
+}
+
 impl<'a> ExecApi<'a> {
     async fn handle_output<S>(&self, mut output: S)
     where
@@ -159,7 +186,7 @@ impl<'a> ExecApi<'a> {
     }
 
     async fn start_tty(&self, exec_id: &str) -> Result<(), AnyError> {
-        let (width, height) = crossterm::terminal::size()?;
+        let mut winch = signal(SignalKind::window_change())?;
         if let StartExecResults::Attached { output, mut input } = self.start_exec(exec_id).await? {
             let exec_state = self.client.inspect_exec(exec_id).await?;
 
@@ -194,29 +221,18 @@ impl<'a> ExecApi<'a> {
                         Result::<(), AnyError>::Ok(())
                     });
 
-                    self.client
-                        .resize_exec(exec_id, ResizeExecOptions { height, width })
-                        .await
-                        .inspect_err(|e| log::debug!("Exec might have already terminated: {}", e))
-                        .ok();
-
                     // follow terminal resizes for the rest of the session
-                    let mut winch = signal(SignalKind::window_change())?;
                     let mut resize_stop = s.subscribe();
                     let resize_client = self.client.clone();
                     let resize_exec_id = exec_id.to_string();
                     let resize_handle = spawn(async move {
+                        select! {
+                            _ = resize_tty(&resize_client, &resize_exec_id) => {}
+                            _ = resize_stop.recv() => return,
+                        }
                         loop {
                             select! {
-                                _ = winch.recv() => {
-                                    if let Ok((width, height)) = crossterm::terminal::size() {
-                                        resize_client
-                                            .resize_exec(&resize_exec_id, ResizeExecOptions { height, width })
-                                            .await
-                                            .inspect_err(|e| log::debug!("Resize failed: {}", e))
-                                            .ok();
-                                    }
-                                }
+                                _ = winch.recv() => resize_tty(&resize_client, &resize_exec_id).await,
                                 _ = resize_stop.recv() => break,
                             }
                         }
@@ -229,9 +245,9 @@ impl<'a> ExecApi<'a> {
                     handle.await??;
                     resize_handle.await.ok();
                     drop(raw_mode);
-                    // try ping to see if the connection was lost
+                    // an exec still running once its stream ended was dropped, not exited
                     // if this fails the calling code loops retrying to connect to the session
-                    self.client.ping().await?;
+                    self.ensure_ended(exec_id).await?;
                 }
 
                 ExecInspectResponse {
@@ -255,6 +271,16 @@ impl<'a> ExecApi<'a> {
         Ok(())
     }
 
+    async fn ensure_ended(&self, exec_id: &str) -> Result<(), AnyError> {
+        for _ in 0..10 {
+            if self.client.inspect_exec(exec_id).await?.running != Some(true) {
+                return Ok(());
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+        Err("The session was dropped while its process kept running".into())
+    }
+
     async fn create_exec(
         &self,
         reason: &str,
@@ -263,6 +289,28 @@ impl<'a> ExecApi<'a> {
         user: Option<&str>,
         cmd: Option<Vec<&str>>,
         interactive: bool,
+    ) -> Result<String, AnyError> {
+        self.create_exec_with_env(
+            reason,
+            container_id,
+            working_dir,
+            user,
+            cmd,
+            interactive,
+            None,
+        )
+        .await
+    }
+
+    async fn create_exec_with_env(
+        &self,
+        reason: &str,
+        container_id: &str,
+        working_dir: Option<&str>,
+        user: Option<&str>,
+        cmd: Option<Vec<&str>>,
+        interactive: bool,
+        env: Option<Vec<&str>>,
     ) -> Result<String, AnyError> {
         #[cfg(not(windows))]
         {
@@ -273,23 +321,24 @@ impl<'a> ExecApi<'a> {
                 working_dir
             );
 
-            match self
-                .client
-                .create_exec(
-                    container_id,
-                    CreateExecOptions {
-                        attach_stdout: Some(true),
-                        attach_stderr: Some(true),
-                        attach_stdin: Some(interactive),
-                        tty: Some(interactive),
-                        cmd,
-                        working_dir,
-                        user,
-                        ..Default::default()
-                    },
-                )
-                .await
-            {
+            let mut config: ExecConfig = CreateExecOptions {
+                attach_stdout: Some(true),
+                attach_stderr: Some(true),
+                attach_stdin: Some(interactive),
+                tty: Some(interactive),
+                cmd,
+                working_dir,
+                user,
+                env,
+                ..Default::default()
+            }
+            .into();
+            if interactive {
+                config.console_size =
+                    terminal_size().map(|(width, height)| vec![height as usize, width as usize]);
+            }
+
+            match self.client.create_exec(container_id, config).await {
                 Ok(created) => Ok(created.id),
                 Err(e) => Err(self.not_running(container_id).await.unwrap_or(e.into())),
             }
@@ -359,12 +408,51 @@ impl<'a> ExecApi<'a> {
         working_dir: Option<&str>,
         user: Option<&str>,
         cmd: Option<Vec<&str>>,
+        session: Option<&str>,
     ) -> Result<(), AnyError> {
+        let marker = session.map(|s| format!("{}={}", SESSION_ENV, s));
         let exec_id = self
-            .create_exec(reason, container_id, working_dir, user, cmd, true)
+            .create_exec_with_env(
+                reason,
+                container_id,
+                working_dir,
+                user,
+                cmd,
+                true,
+                marker.as_deref().map(|m| vec![m]),
+            )
             .await?;
 
         self.start_tty(&exec_id).await
+    }
+
+    pub async fn hang_up(
+        &self,
+        container_id: &str,
+        user: Option<&str>,
+        sessions: &[String],
+    ) -> Result<(), AnyError> {
+        let script = format!(
+            r#"for d in /proc/[0-9]*; do
+  p=${{d#/proc/}}
+  tr '\0' '\n' 2>/dev/null < "$d/environ" | grep -qxE '{env}=({ids})' || continue
+  s=$(sed 's/^.*) //' "$d/stat" 2>/dev/null) || continue
+  set -- $s
+  [ "$2" = 0 ] && [ "$4" = "$p" ] || continue
+  [ "$6" -gt 0 ] && kill -s HUP "-$6" 2>/dev/null
+  kill -s HUP "$p" 2>/dev/null
+done
+true"#,
+            env = SESSION_ENV,
+            ids = sessions.join("|"),
+        );
+        self.run(
+            "hang-up",
+            container_id,
+            user,
+            Some(vec!["sh", "-c", &script]),
+        )
+        .await
     }
 
     // `tty`, and the command's exit code once it is done

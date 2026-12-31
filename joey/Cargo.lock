@@ -298,7 +298,7 @@ dependencies = [
 
 [[package]]
 name = "joey"
-version = "0.180.0"
+version = "0.181.0"
 dependencies = [
  "bytes",
  "http-body-util",

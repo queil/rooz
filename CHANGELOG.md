@@ -8,6 +8,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases before 0.159.0 predate this
 file - see the git history.
 
+## [0.181.0] - 2026-12-31
+
+### Fixed
+
+- A dropped `rooz enter` session no longer keeps running in the container after rooz reconnects:
+  rooz hangs it up, as a terminal would. Left running, every drop added a client to a terminal
+  multiplexer such as zellij, which then shrank to the smallest, long-gone one. A brief drop no longer
+  ends `rooz enter` as if the shell had exited.
+- `rooz enter` sessions start at the terminal's size, including after a reconnect, instead of
+  sometimes staying at 80x24: the size is set when the session is created and the resize is retried
+  until the engine accepts it.
+
 ## [0.180.0] - 2026-12-31
 
 ### Added
