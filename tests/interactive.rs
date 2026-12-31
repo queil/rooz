@@ -526,7 +526,7 @@ async fn enter_follows_terminal_resize() {
         )
     };
     assert_eq!(rc, 0, "openpty failed");
-    set_pty_size(master, 24, 80);
+    set_pty_size(master, 33, 101);
 
     let slave_fd = unsafe { OwnedFd::from_raw_fd(slave) };
     // same environment as TestEnv::rooz, on a plain Command so the pty can be wired in
@@ -566,12 +566,12 @@ async fn enter_follows_terminal_resize() {
     for _ in 0..30 {
         write("stty size; echo winsz-$((40+2))\n");
         before.push_str(&read_pty_until(master, "winsz-42", 2));
-        if before.contains("winsz-42") && before.contains("24 80") {
+        if before.contains("winsz-42") {
             break;
         }
     }
     assert!(
-        before.contains("24 80"),
+        before.contains("33 101") && !before.contains("24 80"),
         "initial size, pty output:\n{}",
         before
     );

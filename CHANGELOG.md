@@ -8,6 +8,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases before 0.159.0 predate this
 file - see the git history.
 
+## [Unreleased]
+
+### Fixed
+
+- `rooz enter` sessions start at the terminal's size, including after a reconnect, instead of
+  sometimes staying at 80x24: the size is set when the session is created and the resize is retried
+  until the engine accepts it.
+
 ## [0.180.0] - 2026-12-31
 
 ### Added

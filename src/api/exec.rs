@@ -6,11 +6,12 @@ use crate::{
     util::{live, sh},
 };
 use bollard::{
+    Docker,
     container::LogOutput,
     errors::Error,
     exec::{CreateExecOptions, ResizeExecOptions, StartExecResults},
 };
-use bollard_stubs::models::ExecInspectResponse;
+use bollard_stubs::models::{ExecConfig, ExecInspectResponse};
 use futures::{Stream, StreamExt};
 
 use crate::api::checkpoint::Checkpoints;
@@ -139,6 +140,30 @@ async fn log(
     Ok(())
 }
 
+fn terminal_size() -> Option<(u16, u16)> {
+    crossterm::terminal::size()
+        .ok()
+        .filter(|(width, height)| *width > 0 && *height > 0)
+}
+
+async fn resize_tty(client: &Docker, exec_id: &str) {
+    for attempt in 1..=10 {
+        let Some((width, height)) = terminal_size() else {
+            return;
+        };
+        match client
+            .resize_exec(exec_id, ResizeExecOptions { height, width })
+            .await
+        {
+            Ok(_) => return,
+            Err(e) => {
+                log::debug!("Resize failed (attempt {}): {}", attempt, e);
+                sleep(Duration::from_millis(10 * attempt)).await;
+            }
+        }
+    }
+}
+
 impl<'a> ExecApi<'a> {
     async fn handle_output<S>(&self, mut output: S)
     where
@@ -159,7 +184,7 @@ impl<'a> ExecApi<'a> {
     }
 
     async fn start_tty(&self, exec_id: &str) -> Result<(), AnyError> {
-        let (width, height) = crossterm::terminal::size()?;
+        let mut winch = signal(SignalKind::window_change())?;
         if let StartExecResults::Attached { output, mut input } = self.start_exec(exec_id).await? {
             let exec_state = self.client.inspect_exec(exec_id).await?;
 
@@ -194,29 +219,18 @@ impl<'a> ExecApi<'a> {
                         Result::<(), AnyError>::Ok(())
                     });
 
-                    self.client
-                        .resize_exec(exec_id, ResizeExecOptions { height, width })
-                        .await
-                        .inspect_err(|e| log::debug!("Exec might have already terminated: {}", e))
-                        .ok();
-
                     // follow terminal resizes for the rest of the session
-                    let mut winch = signal(SignalKind::window_change())?;
                     let mut resize_stop = s.subscribe();
                     let resize_client = self.client.clone();
                     let resize_exec_id = exec_id.to_string();
                     let resize_handle = spawn(async move {
+                        select! {
+                            _ = resize_tty(&resize_client, &resize_exec_id) => {}
+                            _ = resize_stop.recv() => return,
+                        }
                         loop {
                             select! {
-                                _ = winch.recv() => {
-                                    if let Ok((width, height)) = crossterm::terminal::size() {
-                                        resize_client
-                                            .resize_exec(&resize_exec_id, ResizeExecOptions { height, width })
-                                            .await
-                                            .inspect_err(|e| log::debug!("Resize failed: {}", e))
-                                            .ok();
-                                    }
-                                }
+                                _ = winch.recv() => resize_tty(&resize_client, &resize_exec_id).await,
                                 _ = resize_stop.recv() => break,
                             }
                         }
@@ -273,23 +287,23 @@ impl<'a> ExecApi<'a> {
                 working_dir
             );
 
-            match self
-                .client
-                .create_exec(
-                    container_id,
-                    CreateExecOptions {
-                        attach_stdout: Some(true),
-                        attach_stderr: Some(true),
-                        attach_stdin: Some(interactive),
-                        tty: Some(interactive),
-                        cmd,
-                        working_dir,
-                        user,
-                        ..Default::default()
-                    },
-                )
-                .await
-            {
+            let mut config: ExecConfig = CreateExecOptions {
+                attach_stdout: Some(true),
+                attach_stderr: Some(true),
+                attach_stdin: Some(interactive),
+                tty: Some(interactive),
+                cmd,
+                working_dir,
+                user,
+                ..Default::default()
+            }
+            .into();
+            if interactive {
+                config.console_size =
+                    terminal_size().map(|(width, height)| vec![height as usize, width as usize]);
+            }
+
+            match self.client.create_exec(container_id, config).await {
                 Ok(created) => Ok(created.id),
                 Err(e) => Err(self.not_running(container_id).await.unwrap_or(e.into())),
             }
