@@ -1,7 +1,9 @@
 use crate::{
     api::Api,
     model::types::AnyError,
-    util::labels::{CONFIG_ORIGIN, Labels, WORK_ROLE, WORKSPACE_CONFIG_ROLE, WORKSPACE_KEY},
+    util::labels::{
+        CONFIG_ORIGIN, DESCRIPTION, Labels, WORK_ROLE, WORKSPACE_CONFIG_ROLE, WORKSPACE_KEY,
+    },
 };
 
 use bollard::query_parameters::{ListContainersOptions, ListVolumesOptions};
@@ -20,6 +22,8 @@ struct WorkspaceView {
     age: String,
     #[tabled(rename = "CONFIG")]
     origin: String,
+    #[tabled(rename = "DESCRIPTION")]
+    description: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -29,6 +33,7 @@ struct WorkspaceJson {
     image: String,
     created: Option<i64>,
     origin: String,
+    description: Option<String>,
 }
 
 pub fn now_secs() -> i64 {
@@ -94,6 +99,10 @@ impl<'a> Api<'a> {
                     .get(CONFIG_ORIGIN)
                     .cloned()
                     .unwrap_or_else(|| "cli".to_string()),
+                description: container
+                    .and_then(|c| c.labels.as_ref())
+                    .and_then(|l| l.get(DESCRIPTION))
+                    .cloned(),
             });
         }
 
@@ -111,6 +120,12 @@ impl<'a> Api<'a> {
             status: r.status,
             image: r.image,
             origin: r.origin,
+            description: r
+                .description
+                .unwrap_or_default()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" "),
         });
 
         println!("{}", Table::new(views).with(Style::blank()));

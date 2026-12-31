@@ -585,6 +585,9 @@ impl<'a> WorkspaceApi<'a> {
 
         let sidecars_input = cfg2.clone();
         labels.extend(&[Labels::container(constants::DEFAULT_CONTAINER_NAME)]);
+        if let Some(d) = cfg2.description.as_deref().filter(|d| !d.is_empty()) {
+            labels.append(Labels::description(d));
+        }
 
         let work_spec = WorkSpec {
             image: &cfg2.image,

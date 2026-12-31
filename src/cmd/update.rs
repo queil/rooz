@@ -70,6 +70,7 @@ impl<'a> WorkspaceApi<'a> {
             params.user = spec.user.is_none().then(|| stored.user.clone());
             params.caches = Some(stored.caches.clone()).filter(|c| !c.is_empty());
             params.privileged = Some(stored.privileged);
+            params.description = stored.description.clone();
         }
 
         if dry_run {

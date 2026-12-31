@@ -310,6 +310,7 @@ impl<'a> TryFrom<(&'a str, &'a RoozSidecar)> for RoozSidecarRuntime {
 #[serde_as]
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct RuntimeConfig {
+    pub description: Option<String>,
     pub git_ssh_url: Option<String>,
     pub extra_repos: Vec<String>,
     pub image: String,
@@ -336,6 +337,7 @@ pub struct RuntimeConfig {
 impl Default for RuntimeConfig {
     fn default() -> Self {
         Self {
+            description: None,
             git_ssh_url: None,
             extra_repos: Vec::new(),
             image: constants::DEFAULT_IMAGE.into(),
@@ -717,6 +719,7 @@ impl<'a> TryFrom<&'a RoozCfg> for RuntimeConfig {
                 .unwrap_or(&default.extra_repos)
                 .to_vec(),
             shell: value.shell.as_deref().unwrap_or(&default.shell).into(),
+            description: value.description.clone(),
             image: value.image.as_deref().unwrap_or(&default.image).into(),
             user: user.to_string(),
             caches: {

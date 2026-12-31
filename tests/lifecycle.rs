@@ -491,7 +491,14 @@ async fn list_status_and_logs_describe_a_workspace() {
         .assert()
         .success();
     env.rooz()
-        .args(["new", &key, "--image", "alpine:latest"])
+        .args([
+            "new",
+            &key,
+            "--image",
+            "alpine:latest",
+            "--description",
+            "inspect me\nplease",
+        ])
         .assert()
         .success();
 
@@ -506,6 +513,15 @@ async fn list_status_and_logs_describe_a_workspace() {
         .expect("workspace listed");
     assert_eq!(row["status"], "running");
     assert!(row["image"].as_str().unwrap().contains("alpine"));
+    assert_eq!(row["description"], "inspect me\nplease");
+
+    let table = env.rooz().args(["list"]).assert().success();
+    let table = String::from_utf8_lossy(&table.get_output().stdout).to_string();
+    let line = table
+        .lines()
+        .find(|l| l.contains(key.as_str()))
+        .expect("workspace in the table");
+    assert!(line.contains("inspect me please"), "{}", line);
 
     let status = env
         .rooz()

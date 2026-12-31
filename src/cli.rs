@@ -133,6 +133,11 @@ pub struct WorkEnvParams {
 
 #[derive(Clone, Parser, Debug, Default)]
 pub struct WorkParams {
+    #[arg(
+        long,
+        help = "A free-text description of the workspace, shown by 'rooz list'"
+    )]
+    pub description: Option<String>,
     #[arg(short, long, alias = "git")]
     pub git_ssh_url: Option<String>,
     #[arg(short, long)]

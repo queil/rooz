@@ -5,6 +5,7 @@
 ```sh
 rooz new myworkspace                                # empty
 rooz new -g git@github.com:your/repo myworkspace2   # from a git repo
+rooz new myworkspace3 --description "spike: new auth flow"
 ```
 
 ## Enter a workspace
@@ -25,10 +26,16 @@ No tty or stdin. stdout and stderr pass through separately, and rooz exits with 
 ## Inspect workspaces
 
 ```sh
-rooz list [--json]                       # status, image, age, config origin
+rooz list [--json]                       # status, image, age, config origin, description
 rooz status myworkspace2 [--json]        # containers, volumes, config origin
 rooz logs myworkspace2 [-c sidecar] [-f] [--tail 100]
 rooz egress log myworkspace2 [-c sidecar] [--denied] [--suggest] [-f]   # see Sidecars: Egress log
+```
+
+Pick a workspace by any column, the description included:
+
+```sh
+rooz enter "$(rooz ls | tail -n +2 | fzf | awk '{print $1}')"
 ```
 
 ## Schema and merged config
