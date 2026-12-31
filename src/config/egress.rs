@@ -92,7 +92,7 @@ fn same_host(a: &str, b: &str) -> bool {
 #[serde(deny_unknown_fields)]
 pub struct EgressPolicy {
     // hosts reached through as they are; `*.example.com` for the hosts under example.com
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allow: Vec<String>,
     // 443 unless set
     #[serde(skip_serializing_if = "Option::is_none")]

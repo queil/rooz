@@ -1,6 +1,6 @@
 [package]
 name = "rooz"
-version = "0.179.0"
+version = "0.179.1"
 edition = "2024"
 
 [dependencies]
@@ -32,11 +32,11 @@ regex = "1.13.2"
 serde = "1.0.230"
 serde_yaml = { package = "yaml_serde", version = "0.10" }
 tabled = "0.22.0"
-tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "io-std", "io-util", "net", "process", "signal", "sync", "time"] }
+tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "io-std", "io-util", "net", "process", "signal", "sync", "time"] }
 tar = "0.4.47"
 indexmap = { version ="2.15.0", features = ["serde"] }
 serde_with = "3.25.0"
-async-trait = "0.1.92"
+async-trait = "0.1.95"
 serde_json = "1"
 schemars = { version = "1.2.3", features = ["indexmap2"] }
 roxmltree = "0.21.3"
@@ -52,7 +52,7 @@ hex = "0.4.3"
 [dev-dependencies]
 age = { version = "0.13.0", features = ["armor"] }
 assert_cmd = "2.2"
-jsonschema = { version = "0.66", default-features = false }
+jsonschema = { version = "0.68", default-features = false }
 predicates = "3.1"
 
 [[example]]
