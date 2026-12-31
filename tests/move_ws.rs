@@ -26,7 +26,14 @@ async fn move_renames_a_workspace_made_from_flags_and_keeps_its_data() {
     let (from, to) = (unique_key("mv-a"), unique_key("mv-b"));
     init(&env);
     env.rooz()
-        .args(["new", &from, "--image", "alpine:latest"])
+        .args([
+            "new",
+            &from,
+            "--image",
+            "alpine:latest",
+            "--description",
+            "moved along",
+        ])
         .assert()
         .success();
     exec_out(&env, &from, "echo kept > /work/marker");
@@ -55,6 +62,7 @@ async fn move_renames_a_workspace_made_from_flags_and_keeps_its_data() {
         .find(|r| r["name"] == to.as_str())
         .expect("moved workspace listed");
     assert!(row["image"].as_str().unwrap().contains("alpine"));
+    assert_eq!(row["description"], "moved along");
 
     env.rooz().args(["rm", &to, "--force"]).assert().success();
 }

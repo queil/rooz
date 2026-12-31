@@ -17,7 +17,7 @@ rooz new ws -g <url> --config <url>//.rooz.yaml
 ## Remote config
 
 Config from a remote source (a `--config <url>//<path>`), and any config
-that merges a `bases` layer not in `ROOZ_TRUSTED_CONFIGS`, may set the fields scoped to the workspace: `bases`, `git_ssh_url`, `image`, `shell`, `command`, `args`, `env`, `install`,
+that merges a `bases` layer not in `ROOZ_TRUSTED_CONFIGS`, may set the fields scoped to the workspace: `description`, `bases`, `git_ssh_url`, `image`, `shell`, `command`, `args`, `env`, `install`,
 `ports`, `forward`, `data`, `mounts`, `sidecars`, `vars`, `user`, `init`.
 
 These are refused unless you allow them:
@@ -40,6 +40,15 @@ only (see above).
 
 `http://` and `git://` are unauthenticated, so a network attacker controls the clone. Rooz warns about
 them; set `ROOZ_REQUIRE_SECURE_TRANSPORT=true` to refuse them.
+
+## Description
+
+Free text shown in the last column of `rooz list` (and as `description` in `--json`), e.g. to find a
+workspace with `fzf`. Set it in a config file or with `--description` on `rooz new`; the flag wins.
+
+```yaml
+description: billing API, payments refactor
+```
 
 ## Image
 

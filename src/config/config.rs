@@ -351,6 +351,7 @@ impl RoozSidecar {
 #[derive(Debug, Serialize, Deserialize, Clone, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RoozCfg {
+    pub description: Option<String>,
     pub bases: Option<Vec<String>>,
     pub vars: Option<IndexMap<String, String>>,
     pub secrets: Option<IndexMap<String, String>>,
@@ -391,6 +392,7 @@ pub fn operator_only_fields(cfg: &RoozCfg) -> Vec<&'static str> {
         caches,      // volumes shared with every other workspace of the same operator
         extra_repos, // cloned by a container that mounts the operator's ssh key
         // settable by any config - contained to the workspace
+        description,
         bases,
         vars,
         git_ssh_url,
@@ -411,6 +413,7 @@ pub fn operator_only_fields(cfg: &RoozCfg) -> Vec<&'static str> {
     } = cfg;
 
     let _ = (
+        description,
         bases,
         vars,
         git_ssh_url,
@@ -446,6 +449,7 @@ pub fn operator_only_fields(cfg: &RoozCfg) -> Vec<&'static str> {
 impl Default for RoozCfg {
     fn default() -> Self {
         Self {
+            description: None,
             bases: None,
             vars: Some(IndexMap::new()),
             secrets: Some(IndexMap::new()),
@@ -496,6 +500,7 @@ impl RoozCfg {
 
     pub fn none() -> Self {
         Self {
+            description: None,
             bases: None,
             vars: None,
             secrets: None,
@@ -521,6 +526,7 @@ impl RoozCfg {
 
     pub fn from_cli(&mut self, cli: &WorkParams, shell: Option<String>) {
         *self = RoozCfg {
+            description: cli.description.clone().or(self.description.clone()),
             shell: shell.map(|v| vec![v]).or(self.shell.clone()),
             image: cli.image.clone().or(self.image.clone()),
             user: cli.user.clone().or(self.user.clone()),
@@ -533,6 +539,7 @@ impl RoozCfg {
 
     pub fn from_config(&mut self, config: &RoozCfg) {
         *self = RoozCfg {
+            description: config.description.clone().or(self.description.clone()),
             bases: None,
             vars: extend_if_any(self.vars.clone(), config.vars.clone()),
             secrets: extend_if_any(self.secrets.clone(), config.secrets.clone()),
@@ -1507,6 +1514,25 @@ mod tests {
                 .map(|(k, v)| (k.to_string(), v.map(InstallStep::from)))
                 .collect(),
         )
+    }
+
+    #[test]
+    fn description_overlays_bases_and_the_flag_wins() {
+        let mut cfg = RoozCfg::default();
+        cfg.from_config(&serde_yaml::from_str("description: from base\n").unwrap());
+        cfg.from_config(&serde_yaml::from_str("image: alpine\n").unwrap());
+        assert_eq!(cfg.description.as_deref(), Some("from base"));
+        cfg.from_config(&serde_yaml::from_str("description: from main\n").unwrap());
+        assert_eq!(cfg.description.as_deref(), Some("from main"));
+        cfg.from_cli(
+            &WorkParams {
+                description: Some("from flag".into()),
+                ..Default::default()
+            },
+            None,
+        );
+        assert_eq!(cfg.description.as_deref(), Some("from flag"));
+        assert!(operator_only_fields(&cfg).is_empty());
     }
 
     #[test]

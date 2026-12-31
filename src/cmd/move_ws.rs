@@ -89,6 +89,7 @@ impl<'a> WorkspaceApi<'a> {
             params.uid = Some(rt.uid as u32);
             params.caches = Some(rt.caches).filter(|c| !c.is_empty());
             params.privileged = Some(rt.privileged);
+            params.description = rt.description;
         }
         Ok(params)
     }

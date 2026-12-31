@@ -11,6 +11,7 @@ pub const FORWARD_PORTS: &str = "dev.rooz.forward-ports";
 pub const FORWARD_FOR: &str = "dev.rooz.forward-for";
 pub const RUNTIME_IMAGE: &str = "dev.rooz.runtime-image";
 pub const BUILD_KEY: &str = "dev.rooz.build-key";
+pub const DESCRIPTION: &str = "dev.rooz.description";
 pub const ROOZ: &str = "dev.rooz";
 pub const LABEL_KEY: &str = "label";
 const TRUE: &str = "true";
@@ -126,6 +127,10 @@ impl Labels {
 
     pub fn runtime_image(image_id: &str) -> (&str, &str) {
         (RUNTIME_IMAGE, image_id)
+    }
+
+    pub fn description(text: &str) -> (&str, &str) {
+        (DESCRIPTION, text)
     }
 
     pub fn build_key(key: &str) -> (&str, &str) {
