@@ -8,15 +8,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases before 0.159.0 predate this
 file - see the git history.
 
-## [Unreleased]
+## [0.180.0] - 2026-12-31
 
 ### Added
 
 - Workspace description: `description:` in the config or `--description` on `rooz new`. `rooz list`
   shows it in a `DESCRIPTION` column (and `--json`), so workspaces can be found by it, e.g. with `fzf`.
   It is kept across `rooz update` and `rooz move`.
-
-## [0.179.1] - 2026-12-16
 
 ### Fixed
 
