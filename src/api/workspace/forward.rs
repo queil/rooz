@@ -87,20 +87,25 @@ impl<'a> WorkspaceApi<'a> {
         &self,
         forwarder: &ContainerSummary,
         consumer_started: bool,
+        report: bool,
     ) -> Result<(), AnyError> {
         if is_running(forwarder) && !consumer_started {
             return Ok(());
         }
         let id = forwarder.id.as_deref().unwrap_or_default();
-        print!(
-            "Starting container: {} ... ",
-            forwarder.names.clone().unwrap_or_default().join(", ")
-        );
+        if report {
+            print!(
+                "Starting container: {} ... ",
+                forwarder.names.clone().unwrap_or_default().join(", ")
+            );
+        }
         if is_running(forwarder) {
             self.api.container.stop(id).await?;
         }
         self.api.container.start(id).await?;
-        println!("{}", "OK".green());
+        if report {
+            println!("{}", "OK".green());
+        }
         Ok(())
     }
 
@@ -130,7 +135,7 @@ impl<'a> WorkspaceApi<'a> {
         consumer: &str,
     ) -> Result<(), AnyError> {
         match self.forwarder(workspace_key, consumer).await? {
-            Some(f) if is_running(&f) => self.start_forwarder(&f, true).await,
+            Some(f) if is_running(&f) => self.start_forwarder(&f, true, true).await,
             _ => Ok(()),
         }
     }
@@ -141,7 +146,7 @@ impl<'a> WorkspaceApi<'a> {
         consumer: &str,
     ) -> Result<(), AnyError> {
         match self.forwarder(workspace_key, consumer).await? {
-            Some(f) => self.start_forwarder(&f, true).await,
+            Some(f) => self.start_forwarder(&f, true, true).await,
             None => Ok(()),
         }
     }

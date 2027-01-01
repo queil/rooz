@@ -715,3 +715,89 @@ async fn a_dropped_session_is_hung_up_on_reconnect() {
 
     env.rooz().args(["rm", &key, "--force"]).assert().success();
 }
+
+#[tokio::test]
+async fn enter_starts_its_container_first_and_the_rest_in_the_background() {
+    let Some(env) = TestEnv::from_env() else {
+        return;
+    };
+    let key = unique_key("int-lazy");
+    let cfg_path = write_cfg(
+        &key,
+        "image: alpine:latest\nsidecars:\n  svc:\n    image: alpine:latest\n    command: [sleep]\n    args: [infinity]\n",
+    );
+
+    env.rooz()
+        .args(["system", "init", "--force"])
+        .assert()
+        .success();
+    env.rooz()
+        .args(["new", &key, "--config", &cfg_path])
+        .assert()
+        .success();
+    env.rooz().args(["stop", &key]).assert().success();
+
+    let enter_and_exit = |marker: &str| {
+        let (mut child, master) = enter_in_pty(&env.docker_host, &key, 24, 80);
+        let write = |s: &str| unsafe {
+            libc::write(master, s.as_ptr().cast(), s.len());
+        };
+        let mut out = String::new();
+        for _ in 0..30 {
+            write(&format!("echo {}-$((40+2))\n", marker));
+            out.push_str(&read_pty_until(master, &format!("{}-42", marker), 2));
+            if out.contains(&format!("{}-42", marker)) {
+                break;
+            }
+        }
+        write("exit\n");
+        let _ = child.wait();
+        unsafe { libc::close(master) };
+        out
+    };
+
+    let first = enter_and_exit("first");
+    assert!(
+        first.contains("first-42"),
+        "no shell, pty output:\n{}",
+        first
+    );
+    assert_eq!(
+        first.matches("Starting container").count(),
+        1,
+        "only the entered container is started in the foreground, pty output:\n{}",
+        first
+    );
+    let mut states = Vec::new();
+    for _ in 0..20 {
+        states = env.workspace_container_states(&key).await;
+        if states
+            .iter()
+            .all(|s| *s == bollard_stubs::models::ContainerSummaryStateEnum::RUNNING)
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    assert!(
+        states
+            .iter()
+            .all(|s| *s == bollard_stubs::models::ContainerSummaryStateEnum::RUNNING),
+        "the sidecar was not started, states: {:?}",
+        states
+    );
+
+    let second = enter_and_exit("second");
+    assert!(
+        second.contains("second-42"),
+        "no shell, pty output:\n{}",
+        second
+    );
+    assert!(
+        !second.contains("Starting container"),
+        "running containers are not started again, pty output:\n{}",
+        second
+    );
+
+    cleanup(&env, &key, &cfg_path);
+}

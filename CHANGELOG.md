@@ -8,6 +8,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases before 0.159.0 predate this
 file - see the git history.
 
+## [0.182.0] - 2027-01-01
+
+### Changed
+
+- `rooz enter` starts only the container it enters before opening the shell; the workspace's other
+  containers start in the background, and their failures are reported when the session ends.
+  Containers already running are no longer started again, by `enter` or `rooz start`.
+- `rooz remote` reconnects as soon as the machine wakes from sleep, instead of waiting ~15s for SSH
+  keepalives to time out, so `rooz enter` sessions reconnect right after opening a laptop lid.
+
 ## [0.181.0] - 2026-12-31
 
 ### Fixed

@@ -34,6 +34,7 @@ const LOCALHOST_IP: &str = "127.0.0.1";
 const POLL_INTERVAL: Duration = Duration::from_secs(10);
 const MIN_BACKOFF: Duration = Duration::from_secs(3);
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
+const WAKE_THRESHOLD: Duration = Duration::from_secs(30);
 
 // local port -> name of the host whose tunnel currently owns it
 type Claims = Arc<Mutex<HashMap<u16, String>>>;
@@ -455,6 +456,20 @@ async fn manage_tunnels(
     Ok(())
 }
 
+fn slept(monotonic: Duration, wall: Duration) -> bool {
+    wall.saturating_sub(monotonic) > WAKE_THRESHOLD
+}
+
+async fn woke() {
+    loop {
+        let (monotonic, wall) = (std::time::Instant::now(), std::time::SystemTime::now());
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        if slept(monotonic.elapsed(), wall.elapsed().unwrap_or_default()) {
+            return;
+        }
+    }
+}
+
 async fn pause(stop: &mut watch::Receiver<bool>, duration: Duration) {
     tokio::select! {
         _ = tokio::time::sleep(duration) => {}
@@ -487,20 +502,37 @@ async fn serve(
     let mut tunnels = HashMap::<u16, Tunnel>::new();
     let mut skipped = HashSet::<u16>::new();
     let mut backoff = MIN_BACKOFF;
+    let mut wake = Box::pin(woke());
+    let mut woken = false;
 
     while !*stop.borrow() {
-        if let Some(s) = &session
-            && s.check().await.is_err()
-        {
-            eprintln!(
-                "{} SSH connection lost. Reconnecting...",
-                progress::host_tag(&name)
-            );
+        let lost = match &session {
+            Some(_) if woken => {
+                eprintln!(
+                    "{} Woke from sleep. Reconnecting...",
+                    progress::host_tag(&name)
+                );
+                true
+            }
+            Some(s) if s.check().await.is_err() => {
+                eprintln!(
+                    "{} SSH connection lost. Reconnecting...",
+                    progress::host_tag(&name)
+                );
+                true
+            }
+            _ => false,
+        };
+        if woken {
+            woken = false;
+            wake = Box::pin(woke());
+        }
+        if lost {
             // forwards die with the session
             drop_tunnels(&name, &claims, &mut tunnels);
             skipped.clear();
             if let Some(s) = session.take() {
-                let _ = s.close().await;
+                let _ = tokio::time::timeout(Duration::from_secs(2), s.close()).await;
             }
         }
 
@@ -519,22 +551,28 @@ async fn serve(
             continue;
         };
 
-        match Docker::connect_with_unix(
-            &local_socket_path.to_string_lossy(),
-            10,
-            API_DEFAULT_VERSION,
-        ) {
-            Ok(docker) => {
-                let docker = docker.with_timeout(Duration::from_secs(10));
-                if let Err(e) =
-                    manage_tunnels(&name, &docker, s, &claims, &mut skipped, &mut tunnels).await
-                {
-                    log::debug!("[{}] Connection failed. Will retry: {}", name, e);
+        let poll = async {
+            match Docker::connect_with_unix(
+                &local_socket_path.to_string_lossy(),
+                10,
+                API_DEFAULT_VERSION,
+            ) {
+                Ok(docker) => {
+                    let docker = docker.with_timeout(Duration::from_secs(10));
+                    if let Err(e) =
+                        manage_tunnels(&name, &docker, s, &claims, &mut skipped, &mut tunnels).await
+                    {
+                        log::debug!("[{}] Connection failed. Will retry: {}", name, e);
+                    }
                 }
+                Err(e) => log::debug!("[{}] Failed connect to Docker API. Will retry: {}", name, e),
             }
-            Err(e) => log::debug!("[{}] Failed connect to Docker API. Will retry: {}", name, e),
+            pause(&mut stop, POLL_INTERVAL).await;
+        };
+        tokio::select! {
+            _ = poll => {}
+            _ = &mut wake => woken = true,
         }
-        pause(&mut stop, POLL_INTERVAL).await;
     }
 
     if let Some(s) = session {
@@ -732,6 +770,16 @@ mod tests {
         }
         assert!(relocked);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_a_wall_clock_jump_past_the_threshold_is_sleep() {
+        let s = Duration::from_secs;
+        assert!(!slept(s(1), s(1)));
+        assert!(!slept(s(1), s(31)));
+        assert!(slept(s(1), s(32)));
+        assert!(slept(s(1), s(1800)));
+        assert!(!slept(s(5), s(0)));
     }
 
     #[test]

@@ -143,99 +143,114 @@ impl<'a> WorkspaceApi<'a> {
         } else {
             None
         };
-        let mut dropped: Vec<String> = Vec::new();
-        // the loop here is needed for auto-reconnecting the session
-        loop {
-            execute!(stdout(), Clear(ClearType::All))?;
-            match self.start(workspace_key).await {
-                Ok(_) => (),
-                Err(e) => {
-                    log::debug!("{}", e);
-                    eprintln!("Rooz is reconnecting to {}", workspace_key);
-                    sleep(Duration::from_millis(2_000)).await;
-                    continue;
-                }
-            };
+        let others = self.start_containers(workspace_key, |c| c != Some(container_name), false);
+        let session = async {
+            let mut dropped: Vec<String> = Vec::new();
+            // the loop here is needed for auto-reconnecting the session
+            loop {
+                execute!(stdout(), Clear(ClearType::All))?;
+                match self
+                    .start_containers(workspace_key, |c| c == Some(container_name), true)
+                    .await
+                {
+                    Ok(_) => (),
+                    Err(e) => {
+                        log::debug!("{}", e);
+                        eprintln!("Rooz is reconnecting to {}", workspace_key);
+                        sleep(Duration::from_millis(2_000)).await;
+                        continue;
+                    }
+                };
 
-            if !dropped.is_empty() {
-                match self.api.exec.hang_up(container_id, user, &dropped).await {
-                    Ok(_) => dropped.clear(),
-                    Err(e) => log::debug!("Could not hang up dropped sessions: {}", e),
-                }
-            }
-
-            if !root {
-                if is_work_container {
-                    // only for work containers: sidecars have a readonly rootfs so it would fail
-                    self.api.exec.ensure_user(container_id).await?;
-                    let targets = config
-                        .real_mounts
-                        .keys()
-                        .map(|t| t.as_str().to_string())
-                        .collect::<Vec<_>>();
-                    self.api
-                        .exec
-                        .own_mount_parents(
-                            container_id,
-                            &config.uid,
-                            &format!("/home/{}", config.user),
-                            &targets,
-                        )
-                        .await?;
-                }
-
-                if chown {
-                    let real_mounts = if is_work_container {
-                        &config.real_mounts
-                    } else {
-                        &config
-                            .sidecars
-                            .get(container_name)
-                            .ok_or(format!("Container '{}' is not configured", container_name))?
-                            .real_mounts
-                    };
-
-                    let chown_uid = if is_work_container {
-                        config.uid
-                    } else {
-                        match config.sidecars.get(container_name).and_then(|s| s.uid) {
-                            Some(uid) => uid,
-                            None => self.api.exec.default_uid(container_id).await?,
-                        }
-                    };
-
-                    for target in real_mounts.keys() {
-                        self.api
-                            .exec
-                            .chown(container_id, &chown_uid, target.as_str())
-                            .await?;
+                if !dropped.is_empty() {
+                    match self.api.exec.hang_up(container_id, user, &dropped).await {
+                        Ok(_) => dropped.clear(),
+                        Err(e) => log::debug!("Could not hang up dropped sessions: {}", e),
                     }
                 }
-            }
 
-            let session = random_suffix("session");
-            match self
-                .api
-                .exec
-                .tty(
-                    "work",
-                    container_id,
-                    working_dir,
-                    user,
-                    Some(shell_value.iter().map(|v| v.as_str()).collect::<Vec<_>>()),
-                    Some(&session),
-                )
-                .await
-            {
-                Ok(_) => break,
-                Err(e) if e.downcast_ref::<ExecExit>().is_some() => return Err(e),
-                Err(e) => {
-                    log::debug!("{}", e);
-                    dropped.push(session);
-                    sleep(Duration::from_millis(2_000)).await;
+                if !root {
+                    if is_work_container {
+                        // only for work containers: sidecars have a readonly rootfs so it would fail
+                        self.api.exec.ensure_user(container_id).await?;
+                        let targets = config
+                            .real_mounts
+                            .keys()
+                            .map(|t| t.as_str().to_string())
+                            .collect::<Vec<_>>();
+                        self.api
+                            .exec
+                            .own_mount_parents(
+                                container_id,
+                                &config.uid,
+                                &format!("/home/{}", config.user),
+                                &targets,
+                            )
+                            .await?;
+                    }
+
+                    if chown {
+                        let real_mounts = if is_work_container {
+                            &config.real_mounts
+                        } else {
+                            &config
+                                .sidecars
+                                .get(container_name)
+                                .ok_or(format!("Container '{}' is not configured", container_name))?
+                                .real_mounts
+                        };
+
+                        let chown_uid = if is_work_container {
+                            config.uid
+                        } else {
+                            match config.sidecars.get(container_name).and_then(|s| s.uid) {
+                                Some(uid) => uid,
+                                None => self.api.exec.default_uid(container_id).await?,
+                            }
+                        };
+
+                        for target in real_mounts.keys() {
+                            self.api
+                                .exec
+                                .chown(container_id, &chown_uid, target.as_str())
+                                .await?;
+                        }
+                    }
                 }
-            };
+
+                let session = random_suffix("session");
+                match self
+                    .api
+                    .exec
+                    .tty(
+                        "work",
+                        container_id,
+                        working_dir,
+                        user,
+                        Some(shell_value.iter().map(|v| v.as_str()).collect::<Vec<_>>()),
+                        Some(&session),
+                    )
+                    .await
+                {
+                    Ok(_) => break,
+                    Err(e) if e.downcast_ref::<ExecExit>().is_some() => return Err(e),
+                    Err(e) => {
+                        log::debug!("{}", e);
+                        dropped.push(session);
+                        sleep(Duration::from_millis(2_000)).await;
+                    }
+                };
+            }
+            Ok::<(), AnyError>(())
+        };
+        let (others, session) = futures::join!(others, session);
+        if let Err(e) = others {
+            eprintln!(
+                "WARN: could not start the workspace's other containers: {}",
+                e
+            );
         }
+        session?;
         Ok(container_id.to_string())
     }
 }
