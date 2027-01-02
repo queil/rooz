@@ -598,6 +598,17 @@ impl<'a> ContainerApi<'a> {
         Ok(container_id.clone())
     }
 
+    pub async fn running_since(&self, container_id: &str) -> Result<Option<String>, Error> {
+        let state = self
+            .client
+            .inspect_container(container_id, None::<InspectContainerOptions>)
+            .await?
+            .state;
+        Ok(state
+            .filter(|s| s.running == Some(true))
+            .and_then(|s| s.started_at))
+    }
+
     pub async fn start(&self, container_id: &str) -> Result<(), Error> {
         self.client
             .start_container(container_id, None::<StartContainerOptions>)

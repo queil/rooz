@@ -486,6 +486,21 @@ fn read_pty_until(master: i32, needle: &str, secs: u64) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
+fn wait_exit(child: &mut std::process::Child, master: i32) {
+    for _ in 0..300 {
+        if child.try_wait().unwrap().is_some() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    panic!(
+        "rooz enter did not end after the shell exited, pty output:\n{}",
+        read_pty_until(master, "\0", 1)
+    );
+}
+
 fn set_pty_size(fd: i32, rows: u16, cols: u16) {
     let size = libc::winsize {
         ws_row: rows,
@@ -593,7 +608,7 @@ async fn enter_follows_terminal_resize() {
     );
 
     write("exit\n");
-    let _ = child.wait();
+    wait_exit(&mut child, master);
     unsafe { libc::close(master) };
 
     env.rooz().args(["rm", &key, "--force"]).assert().success();
@@ -710,7 +725,7 @@ async fn a_dropped_session_is_hung_up_on_reconnect() {
     );
 
     write("exit\n");
-    let _ = child.wait();
+    wait_exit(&mut child, master);
     unsafe { libc::close(master) };
 
     env.rooz().args(["rm", &key, "--force"]).assert().success();
@@ -751,7 +766,7 @@ async fn enter_starts_its_container_first_and_the_rest_in_the_background() {
             }
         }
         write("exit\n");
-        let _ = child.wait();
+        wait_exit(&mut child, master);
         unsafe { libc::close(master) };
         out
     };
@@ -800,4 +815,82 @@ async fn enter_starts_its_container_first_and_the_rest_in_the_background() {
     );
 
     cleanup(&env, &key, &cfg_path);
+}
+
+#[tokio::test]
+async fn a_session_outlives_its_container_stopping() {
+    let Some(env) = TestEnv::from_env() else {
+        return;
+    };
+    let key = unique_key("int-stop");
+
+    env.rooz()
+        .args(["system", "init", "--force"])
+        .assert()
+        .success();
+    env.rooz()
+        .args(["new", &key, "--image", "alpine:latest"])
+        .assert()
+        .success();
+
+    let (mut child, master) = enter_in_pty(&env.docker_host, &key, 24, 80);
+    let write = |s: &str| unsafe {
+        libc::write(master, s.as_ptr().cast(), s.len());
+    };
+    let answered = |marker: &str| {
+        let mut out = String::new();
+        for _ in 0..30 {
+            write(&format!("echo {}-$((40+2))\n", marker));
+            out.push_str(&read_pty_until(master, &format!("{}-42", marker), 2));
+            if out.contains(&format!("{}-42", marker)) {
+                return true;
+            }
+        }
+        false
+    };
+
+    assert!(answered("first"), "the first session never answered");
+
+    env.docker
+        .kill_container(
+            &key,
+            None::<bollard::query_parameters::KillContainerOptions>,
+        )
+        .await
+        .unwrap();
+    assert!(
+        answered("killed"),
+        "rooz did not reconnect after its container was killed"
+    );
+
+    env.rooz().args(["restart", &key]).assert().success();
+    assert!(
+        answered("restarted"),
+        "rooz did not reconnect after its container restarted"
+    );
+    assert_eq!(enter_sessions(&env, &key).len(), 1);
+
+    env.rooz().args(["stop", &key]).assert().success();
+    let mut status = None;
+    for _ in 0..100 {
+        status = child.try_wait().unwrap();
+        if status.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    if status.is_none() {
+        let _ = child.kill();
+    }
+    unsafe { libc::close(master) };
+    assert!(status.is_some(), "rooz stop did not end the session");
+    assert!(
+        env.workspace_container_states(&key)
+            .await
+            .iter()
+            .all(|s| *s != bollard_stubs::models::ContainerSummaryStateEnum::RUNNING),
+        "the ended session started its container again"
+    );
+
+    env.rooz().args(["rm", &key, "--force"]).assert().success();
 }

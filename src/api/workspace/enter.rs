@@ -13,12 +13,33 @@ use crossterm::{
 };
 
 use crate::{
-    api::{WorkspaceApi, exec::ExecExit},
+    api::{
+        WorkspaceApi,
+        exec::{ExecExit, HUNG_UP},
+    },
     config::{config::ConfigType, runtime::RuntimeConfig},
     constants::{self},
     model::types::AnyError,
     util::{id::random_suffix, labels::Labels},
 };
+
+fn is_gone(e: &AnyError) -> bool {
+    matches!(
+        e.downcast_ref::<bollard::errors::Error>(),
+        Some(bollard::errors::Error::DockerResponseServerError {
+            status_code: 404,
+            ..
+        })
+    )
+}
+
+fn gone(workspace_key: &str, container_name: &str) -> AnyError {
+    format!(
+        "Container '{}' of workspace '{}' no longer exists: it was removed or recreated. Enter the workspace again.",
+        container_name, workspace_key
+    )
+    .into()
+}
 
 impl<'a> WorkspaceApi<'a> {
     pub async fn attach_vscode(
@@ -146,14 +167,18 @@ impl<'a> WorkspaceApi<'a> {
         let others = self.start_containers(workspace_key, |c| c != Some(container_name), false);
         let session = async {
             let mut dropped: Vec<String> = Vec::new();
+            let mut reconnecting = false;
             // the loop here is needed for auto-reconnecting the session
             loop {
                 execute!(stdout(), Clear(ClearType::All))?;
-                match self
-                    .start_containers(workspace_key, |c| c == Some(container_name), true)
-                    .await
-                {
-                    Ok(_) => (),
+                let started = async {
+                    self.start_containers(workspace_key, |c| c == Some(container_name), true)
+                        .await?;
+                    Ok::<_, AnyError>(self.api.container.running_since(container_id).await?)
+                };
+                let since = match started.await {
+                    Ok(since) => since,
+                    Err(e) if is_gone(&e) => return Err(gone(workspace_key, container_name)),
                     Err(e) => {
                         log::debug!("{}", e);
                         eprintln!("Rooz is reconnecting to {}", workspace_key);
@@ -169,57 +194,72 @@ impl<'a> WorkspaceApi<'a> {
                     }
                 }
 
-                if !root {
-                    if is_work_container {
-                        // only for work containers: sidecars have a readonly rootfs so it would fail
-                        self.api.exec.ensure_user(container_id).await?;
-                        let targets = config
-                            .real_mounts
-                            .keys()
-                            .map(|t| t.as_str().to_string())
-                            .collect::<Vec<_>>();
-                        self.api
-                            .exec
-                            .own_mount_parents(
-                                container_id,
-                                &config.uid,
-                                &format!("/home/{}", config.user),
-                                &targets,
-                            )
-                            .await?;
-                    }
-
-                    if chown {
-                        let real_mounts = if is_work_container {
-                            &config.real_mounts
-                        } else {
-                            &config
-                                .sidecars
-                                .get(container_name)
-                                .ok_or(format!("Container '{}' is not configured", container_name))?
+                let prepared = async {
+                    if !root {
+                        if is_work_container {
+                            // only for work containers: sidecars have a readonly rootfs so it would fail
+                            self.api.exec.ensure_user(container_id).await?;
+                            let targets = config
                                 .real_mounts
-                        };
-
-                        let chown_uid = if is_work_container {
-                            config.uid
-                        } else {
-                            match config.sidecars.get(container_name).and_then(|s| s.uid) {
-                                Some(uid) => uid,
-                                None => self.api.exec.default_uid(container_id).await?,
-                            }
-                        };
-
-                        for target in real_mounts.keys() {
+                                .keys()
+                                .map(|t| t.as_str().to_string())
+                                .collect::<Vec<_>>();
                             self.api
                                 .exec
-                                .chown(container_id, &chown_uid, target.as_str())
+                                .own_mount_parents(
+                                    container_id,
+                                    &config.uid,
+                                    &format!("/home/{}", config.user),
+                                    &targets,
+                                )
                                 .await?;
                         }
+
+                        if chown {
+                            let real_mounts = if is_work_container {
+                                &config.real_mounts
+                            } else {
+                                &config
+                                    .sidecars
+                                    .get(container_name)
+                                    .ok_or(format!(
+                                        "Container '{}' is not configured",
+                                        container_name
+                                    ))?
+                                    .real_mounts
+                            };
+
+                            let chown_uid = if is_work_container {
+                                config.uid
+                            } else {
+                                match config.sidecars.get(container_name).and_then(|s| s.uid) {
+                                    Some(uid) => uid,
+                                    None => self.api.exec.default_uid(container_id).await?,
+                                }
+                            };
+
+                            for target in real_mounts.keys() {
+                                self.api
+                                    .exec
+                                    .chown(container_id, &chown_uid, target.as_str())
+                                    .await?;
+                            }
+                        }
                     }
+                    Ok::<(), AnyError>(())
+                };
+                if let Err(e) = prepared.await {
+                    if !reconnecting {
+                        return Err(e);
+                    }
+                    log::debug!("{}", e);
+                    eprintln!("Rooz is reconnecting to {}", workspace_key);
+                    sleep(Duration::from_millis(2_000)).await;
+                    continue;
                 }
 
                 let session = random_suffix("session");
-                match self
+                let ended = self
                     .api
                     .exec
                     .tty(
@@ -230,16 +270,52 @@ impl<'a> WorkspaceApi<'a> {
                         Some(shell_value.iter().map(|v| v.as_str()).collect::<Vec<_>>()),
                         Some(&session),
                     )
-                    .await
-                {
-                    Ok(_) => break,
-                    Err(e) if e.downcast_ref::<ExecExit>().is_some() => return Err(e),
+                    .await;
+                let code = match &ended {
+                    Ok(code) => Some(*code),
+                    Err(e) => e.downcast_ref::<ExecExit>().map(|e| e.0),
+                };
+                let exited = code.is_some();
+                let signalled = code.is_some_and(|c| c >= 128);
+                let mut stopped = false;
+                if exited && code != Some(HUNG_UP) {
+                    for _ in 0..10 {
+                        stopped = match self
+                            .api
+                            .container
+                            .running_since(container_id)
+                            .await
+                            .map_err(AnyError::from)
+                        {
+                            Ok(None) => true,
+                            Ok(now) => since.is_some() && now != since,
+                            Err(e) if is_gone(&e) => {
+                                return Err(gone(workspace_key, container_name));
+                            }
+                            Err(_) => false,
+                        };
+                        if stopped || !signalled {
+                            break;
+                        }
+                        sleep(Duration::from_millis(100)).await;
+                    }
+                }
+                match ended {
+                    Ok(_) if !stopped => break,
+                    Err(e) if exited && !(stopped && reconnecting) => return Err(e),
+                    Ok(_) => {
+                        eprintln!("Rooz is reconnecting to {}", workspace_key);
+                        sleep(Duration::from_millis(2_000)).await;
+                    }
                     Err(e) => {
                         log::debug!("{}", e);
-                        dropped.push(session);
+                        if !exited {
+                            dropped.push(session);
+                        }
                         sleep(Duration::from_millis(2_000)).await;
                     }
                 };
+                reconnecting = true;
             }
             Ok::<(), AnyError>(())
         };

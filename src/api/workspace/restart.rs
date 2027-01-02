@@ -13,7 +13,8 @@ impl<'a> WorkspaceApi<'a> {
         all_containers: Option<bool>,
     ) -> Result<(), AnyError> {
         if let Some(true) = all_containers {
-            self.stop(workspace_key).await?;
+            self.stop_matching(&Labels::from(&[Labels::workspace(workspace_key)]), false)
+                .await?;
             self.start(workspace_key).await?;
         } else {
             let labels = Labels::from(&[Labels::workspace(workspace_key), Labels::role(WORK_ROLE)]);
