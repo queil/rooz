@@ -700,6 +700,48 @@ impl<'a> VolumeApi<'a> {
         self.populate(&spec.name, &volume.path, files, volume.to_mount(None), uid)
             .await
     }
+
+    // Makes `files` the whole content of a volume no container writes to: the names are plain
+    // file names, and nothing of a file reaches a command line.
+    pub async fn replace_files(
+        &self,
+        volume_name: &str,
+        files: &[VolumeFile],
+    ) -> Result<(), AnyError> {
+        let staged = files
+            .iter()
+            .map(|f| {
+                Ok(VolumeFile {
+                    path: stage_path(&f.path)?,
+                    ..f.clone()
+                })
+            })
+            .collect::<Result<Vec<_>, AnyError>>()?;
+        let mut script = format!("set -e\nrm -rf {}/*", POPULATE_DIR);
+        if !staged.is_empty() {
+            script.push_str(&format!("\ncp -p /{}/* {}/", STAGE_DIR, POPULATE_DIR));
+        }
+        self.container
+            .one_shot_upload(
+                &format!("populate volume: {}", volume_name),
+                vec![Mount {
+                    typ: Some(VOLUME),
+                    source: Some(volume_name.to_string()),
+                    target: Some(POPULATE_DIR.to_string()),
+                    read_only: Some(false),
+                    ..Default::default()
+                }],
+                "/",
+                if staged.is_empty() {
+                    None
+                } else {
+                    Some(Self::files_tar(&staged, None)?)
+                },
+                Some(script),
+            )
+            .await
+    }
+
     fn files_tar(files: &[VolumeFile], uid: Option<i32>) -> Result<Vec<u8>, AnyError> {
         let mut builder = tar::Builder::new(Vec::new());
         let mtime = std::time::SystemTime::now()

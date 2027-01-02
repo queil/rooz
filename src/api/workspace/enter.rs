@@ -102,6 +102,10 @@ impl<'a> WorkspaceApi<'a> {
             self.api.exec.ensure_user(container_id).await?;
         }
 
+        let tags = self.tag_env(workspace_key).await.unwrap_or_else(|e| {
+            log::debug!("{}", e);
+            vec![]
+        });
         self.api
             .exec
             .passthrough(
@@ -109,6 +113,7 @@ impl<'a> WorkspaceApi<'a> {
                 working_dir,
                 root.then_some(constants::ROOT_USER),
                 cmd,
+                &tags,
             )
             .await
     }
@@ -174,11 +179,21 @@ impl<'a> WorkspaceApi<'a> {
                 let started = async {
                     self.start_containers(workspace_key, |c| c == Some(container_name), true)
                         .await?;
-                    Ok::<_, AnyError>(self.api.container.running_since(container_id).await?)
+                    match self
+                        .api
+                        .container
+                        .running_since(container_id)
+                        .await
+                        .map_err(AnyError::from)
+                    {
+                        Ok(since) => Ok(Ok(since)),
+                        Err(e) if is_gone(&e) => Ok(Err(gone(workspace_key, container_name))),
+                        Err(e) => Err(e),
+                    }
                 };
                 let since = match started.await {
-                    Ok(since) => since,
-                    Err(e) if is_gone(&e) => return Err(gone(workspace_key, container_name)),
+                    Ok(Ok(since)) => since,
+                    Ok(Err(gone)) => return Err(gone),
                     Err(e) => {
                         log::debug!("{}", e);
                         eprintln!("Rooz is reconnecting to {}", workspace_key);
@@ -259,6 +274,10 @@ impl<'a> WorkspaceApi<'a> {
                 }
 
                 let session = random_suffix("session");
+                let tags = self.tag_env(workspace_key).await.unwrap_or_else(|e| {
+                    log::debug!("{}", e);
+                    vec![]
+                });
                 let ended = self
                     .api
                     .exec
@@ -269,6 +288,7 @@ impl<'a> WorkspaceApi<'a> {
                         user,
                         Some(shell_value.iter().map(|v| v.as_str()).collect::<Vec<_>>()),
                         Some(&session),
+                        &tags,
                     )
                     .await;
                 let code = match &ended {
@@ -300,6 +320,13 @@ impl<'a> WorkspaceApi<'a> {
                         sleep(Duration::from_millis(100)).await;
                     }
                 }
+                log::debug!(
+                    "Session {} ended: exit code {:?}, container stopped: {}, error: {:?}",
+                    session,
+                    code,
+                    stopped,
+                    ended.as_ref().err().map(|e| e.to_string())
+                );
                 match ended {
                     Ok(_) if !stopped => break,
                     Err(e) if exited && !(stopped && reconnecting) => return Err(e),

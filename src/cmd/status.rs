@@ -4,9 +4,14 @@ use tabled::{Table, Tabled, settings::Style};
 
 use crate::{
     api::Api,
-    cmd::list::{human_age, now_secs},
+    cmd::{
+        list::{human_age, now_secs},
+        tag::{DESCRIPTION_TAG, printable, tags_of},
+    },
     model::types::AnyError,
-    util::labels::{CONFIG_ORIGIN, Labels, ROLE, WORKSPACE_CONFIG_ROLE},
+    util::labels::{
+        CONFIG_ORIGIN, DESCRIPTION, Labels, ROLE, TAG_LABELS_ROLE, WORK_ROLE, WORKSPACE_CONFIG_ROLE,
+    },
 };
 
 #[derive(Debug, Serialize, Tabled)]
@@ -38,6 +43,8 @@ struct VolumeRow {
 struct Status {
     name: String,
     origin: String,
+    description: Option<String>,
+    tags: std::collections::BTreeMap<String, String>,
     created: Option<String>,
     containers: Vec<ContainerRow>,
     volumes: Vec<VolumeRow>,
@@ -64,14 +71,20 @@ impl<'a> Api<'a> {
             ))?;
 
         let now = now_secs();
-        let mut containers = self
+        let listed = self
             .client
             .list_containers(Some(ListContainersOptions {
                 all: true,
                 filters: Some(ws_labels.clone().into()),
                 ..Default::default()
             }))
-            .await?
+            .await?;
+        let created_with = listed
+            .iter()
+            .filter_map(|c| c.labels.as_ref())
+            .find(|l| l.get(ROLE).map(String::as_str) == Some(WORK_ROLE))
+            .and_then(|l| l.get(DESCRIPTION).cloned());
+        let mut containers = listed
             .into_iter()
             .map(|c| ContainerRow {
                 name: c
@@ -93,14 +106,20 @@ impl<'a> Api<'a> {
             .collect::<Vec<_>>();
         containers.sort_by(|a, b| a.name.cmp(&b.name));
 
-        let mut volumes = self
+        let listed = self
             .client
             .list_volumes(Some(ListVolumesOptions {
                 filters: Some(ws_labels.into()),
             }))
             .await?
             .volumes
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let tag_labels = listed
+            .iter()
+            .find(|v| v.labels.get(ROLE).map(String::as_str) == Some(TAG_LABELS_ROLE));
+        let tags = tag_labels.map(|v| tags_of(&v.labels)).unwrap_or_default();
+        let description = tags.get(DESCRIPTION_TAG).cloned().or(created_with);
+        let mut volumes = listed
             .into_iter()
             .map(|v| VolumeRow {
                 role: v.labels.get(ROLE).cloned().unwrap_or_default(),
@@ -116,6 +135,8 @@ impl<'a> Api<'a> {
                 .get(CONFIG_ORIGIN)
                 .cloned()
                 .unwrap_or_else(|| "cli".to_string()),
+            description,
+            tags,
             created: config_volume.created_at.clone(),
             containers,
             volumes,
@@ -126,10 +147,24 @@ impl<'a> Api<'a> {
             return Ok(());
         }
 
-        println!("Workspace: {}", status.name);
-        println!("Config:    {}", status.origin);
+        println!("Workspace:   {}", status.name);
+        println!("Config:      {}", status.origin);
+        if let Some(description) = &status.description {
+            println!("Description: {}", printable(description));
+        }
+        if !status.tags.is_empty() {
+            println!(
+                "Tags:        {}",
+                status
+                    .tags
+                    .iter()
+                    .map(|(k, v)| format!("{}={}", k, printable(v)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
         if let Some(created) = &status.created {
-            println!("Created:   {}", created);
+            println!("Created:     {}", created);
         }
         println!("\n{}", Table::new(&status.containers).with(Style::blank()));
         println!("\n{}", Table::new(&status.volumes).with(Style::blank()));

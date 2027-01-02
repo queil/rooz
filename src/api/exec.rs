@@ -209,7 +209,18 @@ impl<'a> ExecApi<'a> {
         let mut recent = Vec::<u8>::new();
         let mut hung_up = false;
         let mut stdout = tokio::io::stdout();
-        while let Some(Ok(out)) = output.next().await {
+        loop {
+            let out = match output.next().await {
+                Some(Ok(out)) => out,
+                Some(Err(e)) => {
+                    log::debug!("The session's stream failed: {}", e);
+                    break;
+                }
+                None => {
+                    log::debug!("The session's stream ended");
+                    break;
+                }
+            };
             let bytes = out.into_bytes();
 
             if !hung_up {
@@ -459,8 +470,14 @@ impl<'a> ExecApi<'a> {
         user: Option<&str>,
         cmd: Option<Vec<&str>>,
         session: Option<&str>,
+        env: &[String],
     ) -> Result<i64, AnyError> {
         let marker = session.map(|s| format!("{}={}", SESSION_ENV, s));
+        let env = env
+            .iter()
+            .map(String::as_str)
+            .chain(marker.as_deref())
+            .collect::<Vec<_>>();
         let exec_id = self
             .create_exec_with_env(
                 reason,
@@ -469,7 +486,7 @@ impl<'a> ExecApi<'a> {
                 user,
                 cmd,
                 true,
-                marker.as_deref().map(|m| vec![m]),
+                Some(env),
             )
             .await?;
 
@@ -555,11 +572,20 @@ true"#,
         working_dir: Option<&str>,
         user: Option<&str>,
         cmd: Vec<&str>,
+        env: &[String],
     ) -> Result<i64, AnyError> {
         use std::io::Write;
 
         let exec_id = self
-            .create_exec("exec", container_id, working_dir, user, Some(cmd), false)
+            .create_exec_with_env(
+                "exec",
+                container_id,
+                working_dir,
+                user,
+                Some(cmd),
+                false,
+                Some(env.iter().map(String::as_str).collect()),
+            )
             .await?;
         let StartExecResults::Attached { mut output, .. } = self.start_exec(&exec_id).await? else {
             return Err("Could not start exec: the engine returned no attached stream. Check that the container is running.".into());

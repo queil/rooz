@@ -80,6 +80,15 @@ pub fn validate_env_key(key: &str, origin: &str) -> Result<(), AnyError> {
         )
         .into());
     }
+    if key.starts_with(crate::cmd::tag::TAG_ENV_PREFIX) {
+        return Err(format!(
+            "{}: env key '{}' is refused - the {}* names carry the tags of 'rooz tag'",
+            origin,
+            key,
+            crate::cmd::tag::TAG_ENV_PREFIX
+        )
+        .into());
+    }
     Ok(())
 }
 
@@ -1036,6 +1045,19 @@ mod tests {
         .unwrap();
         let err = RuntimeConfig::try_from(&cfg).unwrap_err().to_string();
         assert!(err.contains("svc"), "sidecar not named: {}", err);
+    }
+
+    #[test]
+    fn the_rooz_tag_namespace_is_reserved() {
+        let cfg: RoozCfg = serde_yaml::from_str(
+            "image: alpine
+env:
+  ROOZ_TAG_ISSUE: fake
+",
+        )
+        .unwrap();
+        let err = RuntimeConfig::try_from(&cfg).unwrap_err().to_string();
+        assert!(err.contains("ROOZ_TAG_"), "{}", err);
     }
 
     #[test]

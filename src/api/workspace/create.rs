@@ -1,5 +1,6 @@
 use crate::{
     api::{WorkspaceApi, checkpoint::Checkpoints, exec::InstallCheckpoints, sidecar::run_all},
+    cmd::tag::tags_mount,
     model::{
         types::{AnyError, ContainerResult, RunMode, RunSpec, WorkSpec, WorkspaceResult},
         volume::RoozVolume,
@@ -41,6 +42,7 @@ impl<'a> WorkspaceApi<'a> {
         ));
 
         mounts.extend(spec.mounts.clone());
+        mounts.push(tags_mount(spec.workspace_key));
 
         let writable_targets = mounts
             .iter()

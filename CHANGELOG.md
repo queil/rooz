@@ -8,6 +8,33 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases before 0.159.0 predate this
 file - see the git history.
 
+## [0.184.0] - 2027-01-02
+
+### Added
+
+- `rooz tag <workspace> <key>=<value>` (repeatable; an empty value removes the tag) attaches
+  key-values to a workspace after it was created, running or not, without rebuilding it: e.g. the
+  issue it is for. Every container of the workspace reads a tag from `/run/rooz/tags/<key>`, a
+  read-only file that follows each `rooz tag`, and sessions started by `rooz enter` and `rooz exec`
+  get it as `ROOZ_TAG_<KEY>`. Kept across `rooz update` (with `--purge` too) and `rooz move`. A
+  workspace created by an older rooz gets the files after a `rooz update`. Tags are not for secrets.
+- The `description` tag is the workspace's description: `rooz list` shows it in place of the one
+  from the config or `rooz new --description`, so several workspaces made from one config can each
+  say what they are for. Removing the tag brings back the one from creation.
+- `rooz status` shows the workspace's description and tags (`description` and `tags` in `--json`);
+  `rooz list --json` has `tags` too.
+
+### Changed
+
+- `env` keys starting with `ROOZ_TAG_` are refused: the names carry the tags.
+- `rooz list` and `rooz status` print control characters in a description as spaces.
+
+### Fixed
+
+- `rooz enter` ends with "no longer exists" only when the container it entered is gone: a 404 for
+  anything else while reconnecting (its port forwarder, say) is retried.
+- `rooz enter` logs, at debug level, why each session ended (`RUST_LOG=debug`).
+
 ## [0.183.0] - 2027-01-02
 
 ### Fixed

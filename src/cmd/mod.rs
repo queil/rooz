@@ -12,4 +12,5 @@ pub mod plan;
 pub mod prune;
 pub mod remote;
 pub mod status;
+pub mod tag;
 pub mod update;

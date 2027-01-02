@@ -12,6 +12,7 @@ pub const FORWARD_FOR: &str = "dev.rooz.forward-for";
 pub const RUNTIME_IMAGE: &str = "dev.rooz.runtime-image";
 pub const BUILD_KEY: &str = "dev.rooz.build-key";
 pub const DESCRIPTION: &str = "dev.rooz.description";
+pub const TAG_PREFIX: &str = "dev.rooz.tag.";
 pub const ROOZ: &str = "dev.rooz";
 pub const LABEL_KEY: &str = "label";
 const TRUE: &str = "true";
@@ -26,6 +27,8 @@ pub const SIDECAR_ROLE: &str = "sidecar";
 pub const SIDECAR_RUNTIME_ROLE: &str = "sidecar-runtime";
 pub const FORWARDER_ROLE: &str = "forwarder";
 pub const INSTALL_CHECKPOINT_ROLE: &str = "install-checkpoint";
+pub const TAG_LABELS_ROLE: &str = "tag-labels";
+pub const TAGS_ROLE: &str = "tags";
 
 #[derive(Clone, Debug)]
 pub struct KeyValue {
