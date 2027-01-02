@@ -179,11 +179,21 @@ impl<'a> WorkspaceApi<'a> {
                 let started = async {
                     self.start_containers(workspace_key, |c| c == Some(container_name), true)
                         .await?;
-                    Ok::<_, AnyError>(self.api.container.running_since(container_id).await?)
+                    match self
+                        .api
+                        .container
+                        .running_since(container_id)
+                        .await
+                        .map_err(AnyError::from)
+                    {
+                        Ok(since) => Ok(Ok(since)),
+                        Err(e) if is_gone(&e) => Ok(Err(gone(workspace_key, container_name))),
+                        Err(e) => Err(e),
+                    }
                 };
                 let since = match started.await {
-                    Ok(since) => since,
-                    Err(e) if is_gone(&e) => return Err(gone(workspace_key, container_name)),
+                    Ok(Ok(since)) => since,
+                    Ok(Err(gone)) => return Err(gone),
                     Err(e) => {
                         log::debug!("{}", e);
                         eprintln!("Rooz is reconnecting to {}", workspace_key);
@@ -310,6 +320,13 @@ impl<'a> WorkspaceApi<'a> {
                         sleep(Duration::from_millis(100)).await;
                     }
                 }
+                log::debug!(
+                    "Session {} ended: exit code {:?}, container stopped: {}, error: {:?}",
+                    session,
+                    code,
+                    stopped,
+                    ended.as_ref().err().map(|e| e.to_string())
+                );
                 match ended {
                     Ok(_) if !stopped => break,
                     Err(e) if exited && !(stopped && reconnecting) => return Err(e),

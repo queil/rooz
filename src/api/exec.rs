@@ -209,7 +209,18 @@ impl<'a> ExecApi<'a> {
         let mut recent = Vec::<u8>::new();
         let mut hung_up = false;
         let mut stdout = tokio::io::stdout();
-        while let Some(Ok(out)) = output.next().await {
+        loop {
+            let out = match output.next().await {
+                Some(Ok(out)) => out,
+                Some(Err(e)) => {
+                    log::debug!("The session's stream failed: {}", e);
+                    break;
+                }
+                None => {
+                    log::debug!("The session's stream ended");
+                    break;
+                }
+            };
             let bytes = out.into_bytes();
 
             if !hung_up {
