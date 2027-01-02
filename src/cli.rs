@@ -363,16 +363,17 @@ pub struct CachePruneParams {
 }
 
 #[derive(Parser, Debug)]
-#[command(about = "Changes a setting of an existing workspace without rebuilding it")]
-pub struct SetParams {
+#[command(
+    about = "Sets tags on a workspace: its containers read one from /run/rooz/tags/<key> and new sessions get it as ROOZ_TAG_<KEY>. Not for secrets"
+)]
+pub struct TagParams {
     pub name: String,
     #[arg(
-        long,
         required = true,
         value_name = "KEY=VALUE",
-        help = "A tag of the workspace, repeatable: its containers read it from /run/rooz/tags/<key> and new sessions get it as ROOZ_TAG_<KEY>; an empty value removes it. The 'description' tag is the description 'rooz list' shows. Not for secrets"
+        help = "A tag to set; an empty value removes it. The 'description' tag is the description 'rooz list' shows"
     )]
-    pub tag: Vec<String>,
+    pub tags: Vec<String>,
 }
 
 #[derive(Parser, Debug)]
@@ -582,7 +583,7 @@ pub enum Commands {
     Move(MoveParams),
     Internal(InternalParams),
     List(ListParams),
-    Set(SetParams),
+    Tag(TagParams),
     Cache(CacheParams),
     Doctor(DoctorParams),
     Status(StatusParams),

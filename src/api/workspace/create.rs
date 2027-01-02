@@ -1,6 +1,6 @@
 use crate::{
     api::{WorkspaceApi, checkpoint::Checkpoints, exec::InstallCheckpoints, sidecar::run_all},
-    cmd::set::tags_mount,
+    cmd::tag::tags_mount,
     model::{
         types::{AnyError, ContainerResult, RunMode, RunSpec, WorkSpec, WorkspaceResult},
         volume::RoozVolume,

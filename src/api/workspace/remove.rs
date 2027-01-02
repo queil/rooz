@@ -1,7 +1,7 @@
 use crate::{
     api::{WorkspaceApi, checkpoint, workspace::forward::is_forwarder},
     model::types::AnyError,
-    util::labels::{Labels, ROLE, SETTINGS_ROLE, TAGS_ROLE, WORKSPACE_CONFIG_ROLE},
+    util::labels::{Labels, ROLE, TAG_LABELS_ROLE, TAGS_ROLE, WORKSPACE_CONFIG_ROLE},
 };
 use bollard::{
     query_parameters::{ListNetworksOptions, ListVolumesOptions},
@@ -134,7 +134,7 @@ impl<'a> WorkspaceApi<'a> {
         self.remove_core(
             &labels,
             |v| match v.labels.get(ROLE) {
-                Some(r) if r == WORKSPACE_CONFIG_ROLE || r == SETTINGS_ROLE || r == TAGS_ROLE => {
+                Some(r) if r == WORKSPACE_CONFIG_ROLE || r == TAG_LABELS_ROLE || r == TAGS_ROLE => {
                     !keep_config
                 }
                 _ => true,

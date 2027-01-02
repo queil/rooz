@@ -6,11 +6,11 @@ use crate::{
     api::Api,
     cmd::{
         list::{human_age, now_secs},
-        set::{DESCRIPTION_TAG, printable, tags_of},
+        tag::{DESCRIPTION_TAG, printable, tags_of},
     },
     model::types::AnyError,
     util::labels::{
-        CONFIG_ORIGIN, DESCRIPTION, Labels, ROLE, SETTINGS_ROLE, WORK_ROLE, WORKSPACE_CONFIG_ROLE,
+        CONFIG_ORIGIN, DESCRIPTION, Labels, ROLE, TAG_LABELS_ROLE, WORK_ROLE, WORKSPACE_CONFIG_ROLE,
     },
 };
 
@@ -114,10 +114,10 @@ impl<'a> Api<'a> {
             .await?
             .volumes
             .unwrap_or_default();
-        let settings = listed
+        let tag_labels = listed
             .iter()
-            .find(|v| v.labels.get(ROLE).map(String::as_str) == Some(SETTINGS_ROLE));
-        let tags = settings.map(|v| tags_of(&v.labels)).unwrap_or_default();
+            .find(|v| v.labels.get(ROLE).map(String::as_str) == Some(TAG_LABELS_ROLE));
+        let tags = tag_labels.map(|v| tags_of(&v.labels)).unwrap_or_default();
         let description = tags.get(DESCRIPTION_TAG).cloned().or(created_with);
         let mut volumes = listed
             .into_iter()

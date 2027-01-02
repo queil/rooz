@@ -45,7 +45,7 @@ them; set `ROOZ_REQUIRE_SECURE_TRANSPORT=true` to refuse them.
 
 Free text shown in the last column of `rooz list` (and as `description` in `--json`), e.g. to find a
 workspace with `fzf`. Set it in a config file or with `--description` on `rooz new`; the flag wins.
-`rooz set <workspace> --tag description=<text>` changes it later for that workspace alone and wins over
+`rooz tag <workspace> description=<text>` changes it later for that workspace alone and wins over
 both; removing the tag brings back the one it was created with. See [Tags](#tags).
 
 ```yaml
@@ -58,13 +58,13 @@ Key-values about what a workspace is for, e.g. the issue being worked on. They a
 config: set them per workspace, at any time, without rebuilding it.
 
 ```sh
-rooz set myworkspace --tag issue=PROJ-123 --tag area=billing
-rooz set myworkspace --tag area=          # an empty value removes the tag
+rooz tag myworkspace issue=PROJ-123 area=billing
+rooz tag myworkspace area=          # an empty value removes the tag
 ```
 
 * Every container of the workspace has one file per tag in `/run/rooz/tags`, named by the key and
   holding the value as it is, with no trailing newline: `cat /run/rooz/tags/issue`. The directory is
-  read-only and follows every `rooz set`, so long-lived processes (a multiplexer's panes) read the
+  read-only and follows every `rooz tag`, so long-lived processes (a multiplexer's panes) read the
   current value.
 * Sessions started by `rooz enter` and `rooz exec` also get `ROOZ_TAG_<KEY>` (`ROOZ_TAG_ISSUE`). An
   environment is fixed when a process starts: one already running keeps the values it started with.

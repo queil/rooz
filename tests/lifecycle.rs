@@ -480,7 +480,7 @@ async fn a_container_that_exits_at_once_is_reported_with_its_exit_code() {
 }
 
 #[tokio::test]
-async fn set_changes_the_description_of_an_existing_workspace() {
+async fn the_description_tag_changes_the_description_of_an_existing_workspace() {
     let Some(env) = TestEnv::from_env() else {
         return;
     };
@@ -517,11 +517,11 @@ async fn set_changes_the_description_of_an_existing_workspace() {
     assert_eq!(described(&env), "as created");
 
     env.rooz()
-        .args(["set", &key, "--tag", "description=first task"])
+        .args(["tag", &key, "description=first task"])
         .assert()
         .success();
     env.rooz()
-        .args(["set", &key, "--tag", "description=second task"])
+        .args(["tag", &key, "description=second task"])
         .assert()
         .success();
     let list = env.rooz().args(["list", "--json"]).assert().success();
@@ -542,18 +542,18 @@ async fn set_changes_the_description_of_an_existing_workspace() {
     assert_eq!(described(&env), "second task");
 
     env.rooz()
-        .args(["set", &key, "--tag", "description="])
+        .args(["tag", &key, "description="])
         .assert()
         .success();
     assert_eq!(described(&env), "as created");
 
     env.rooz()
-        .args(["set", "no-such-workspace", "--tag", "description=text"])
+        .args(["tag", "no-such-workspace", "description=text"])
         .assert()
         .failure();
 
     env.rooz()
-        .args(["set", &key, "--tag", "description=to be removed"])
+        .args(["tag", &key, "description=to be removed"])
         .assert()
         .success();
     env.rooz().args(["rm", &key, "--force"]).assert().success();

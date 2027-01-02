@@ -27,8 +27,8 @@ No tty or stdin. stdout and stderr pass through separately, and rooz exits with 
 
 ```sh
 rooz list [--json]                       # status, image, age, config origin, description
-rooz set myworkspace2 --tag description="spike: new auth flow"   # change the description later
-rooz set myworkspace2 --tag issue=PROJ-123 --tag area=billing   # tags, see Configuration
+rooz tag myworkspace2 description="spike: new auth flow"   # change the description later
+rooz tag myworkspace2 issue=PROJ-123 area=billing   # tags, see Configuration
 rooz status myworkspace2 [--json]        # containers, volumes, config origin, description, tags
 rooz logs myworkspace2 [-c sidecar] [-f] [--tail 100]
 rooz egress log myworkspace2 [-c sidecar] [--denied] [--suggest] [-f]   # see Sidecars: Egress log

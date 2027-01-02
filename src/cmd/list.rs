@@ -1,9 +1,9 @@
 use crate::{
     api::Api,
-    cmd::set::{DESCRIPTION_TAG, printable, tags_of},
+    cmd::tag::{DESCRIPTION_TAG, printable, tags_of},
     model::types::AnyError,
     util::labels::{
-        CONFIG_ORIGIN, DESCRIPTION, Labels, SETTINGS_ROLE, WORK_ROLE, WORKSPACE_CONFIG_ROLE,
+        CONFIG_ORIGIN, DESCRIPTION, Labels, TAG_LABELS_ROLE, WORK_ROLE, WORKSPACE_CONFIG_ROLE,
         WORKSPACE_KEY,
     },
 };
@@ -66,7 +66,7 @@ impl<'a> Api<'a> {
         let described = self
             .client
             .list_volumes(Some(ListVolumesOptions {
-                filters: Some(Labels::from(&[Labels::role(SETTINGS_ROLE)]).into()),
+                filters: Some(Labels::from(&[Labels::role(TAG_LABELS_ROLE)]).into()),
             }))
             .await?
             .volumes
@@ -98,10 +98,10 @@ impl<'a> Api<'a> {
                     .and_then(|l| l.get(WORKSPACE_KEY))
                     .is_some_and(|key| key == workspace_key)
             });
-            let settings = described
+            let tag_labels = described
                 .iter()
                 .find(|d| d.labels.get(WORKSPACE_KEY) == Some(workspace_key));
-            let tags = settings.map(|d| tags_of(&d.labels)).unwrap_or_default();
+            let tags = tag_labels.map(|d| tags_of(&d.labels)).unwrap_or_default();
             rows.push(WorkspaceJson {
                 name: workspace_key.to_string(),
                 status: container

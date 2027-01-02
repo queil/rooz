@@ -80,12 +80,12 @@ pub fn validate_env_key(key: &str, origin: &str) -> Result<(), AnyError> {
         )
         .into());
     }
-    if key.starts_with(crate::cmd::set::TAG_ENV_PREFIX) {
+    if key.starts_with(crate::cmd::tag::TAG_ENV_PREFIX) {
         return Err(format!(
-            "{}: env key '{}' is refused - the {}* names carry the tags of 'rooz set --tag'",
+            "{}: env key '{}' is refused - the {}* names carry the tags of 'rooz tag'",
             origin,
             key,
-            crate::cmd::set::TAG_ENV_PREFIX
+            crate::cmd::tag::TAG_ENV_PREFIX
         )
         .into());
     }

@@ -7,7 +7,7 @@ use rooz::{
         Cli,
         Commands::{
             Cache, Code, Config, Doctor, Egress, Enter, Exec, Internal, List, Logs, Move, New,
-            Remote, Remove, Restart, Set, Start, Status, Stop, System, Tmp, Update,
+            Remote, Remove, Restart, Start, Status, Stop, System, Tag, Tmp, Update,
         },
         CompletionParams, ConfigureParams, ListParams, NewParams, RemoveParams, ShowConfigParams,
         StopParams, TmpParams,
@@ -26,7 +26,7 @@ use rooz::api::{ConfigApi, CryptApi};
 use rooz::cli::{
     CacheCommands, CacheParams, CodeParams, EditConfigParams, EgressCommands, EgressParams,
     EnterParams, ExecParams, InternalCommands, InternalParams, LogsParams, MoveParams,
-    RestartParams, SetParams, StartParams, StatusParams, TemplateConfigParams, UpdateParams,
+    RestartParams, StartParams, StatusParams, TagParams, TemplateConfigParams, UpdateParams,
 };
 use rooz::cmd::plan::PlanMode;
 use rooz::cmd::update::UpdateMode;
@@ -404,14 +404,14 @@ async fn run() -> Result<(), AnyError> {
         } => rooz.status(&name, json).await?,
 
         Cli {
-            command: Set(SetParams { name, tag }),
+            command: Tag(TagParams { name, tags }),
             ..
         } => {
-            let tags = tag
+            let tags = tags
                 .iter()
-                .map(|t| rooz::cmd::set::parse_tag(t))
+                .map(|t| rooz::cmd::tag::parse_tag(t))
                 .collect::<Result<Vec<_>, _>>()?;
-            workspace.set(&name, &tags).await?;
+            workspace.tag(&name, &tags).await?;
         }
 
         Cli {

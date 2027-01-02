@@ -11,7 +11,7 @@ use crate::{
     model::{types::AnyError, volume::VolumeFile},
     util::{
         id::sanitize,
-        labels::{Labels, ROLE, SETTINGS_ROLE, TAG_PREFIX, TAGS_ROLE, WORKSPACE_KEY},
+        labels::{Labels, ROLE, TAG_LABELS_ROLE, TAG_PREFIX, TAGS_ROLE, WORKSPACE_KEY},
     },
 };
 
@@ -23,8 +23,8 @@ const MAX_TAGS: usize = 32;
 const MAX_TAG_KEY: usize = 32;
 const MAX_TAG_VALUE: usize = 256;
 
-pub fn settings_volume(workspace_key: &str) -> String {
-    format!("rooz_{}_{}", sanitize(workspace_key), SETTINGS_ROLE)
+pub fn tag_labels_volume(workspace_key: &str) -> String {
+    format!("rooz_{}_{}", sanitize(workspace_key), TAG_LABELS_ROLE)
 }
 
 pub fn tags_volume(workspace_key: &str) -> String {
@@ -81,7 +81,7 @@ pub fn parse_tag(arg: &str) -> Result<(String, String), AnyError> {
     Ok((key.to_string(), value.to_string()))
 }
 
-// Labels are engine metadata anyone with engine access can write: a tag that 'rooz set' would
+// Labels are engine metadata anyone with engine access can write: a tag that 'rooz tag' would
 // have refused is not one.
 pub fn tags_of(labels: &HashMap<String, String>) -> BTreeMap<String, String> {
     labels
@@ -101,8 +101,8 @@ pub fn printable(text: &str) -> String {
 }
 
 impl<'a> WorkspaceApi<'a> {
-    async fn settings(&self, workspace_key: &str) -> Result<HashMap<String, String>, AnyError> {
-        let name = settings_volume(workspace_key);
+    async fn tag_labels(&self, workspace_key: &str) -> Result<HashMap<String, String>, AnyError> {
+        let name = tag_labels_volume(workspace_key);
         let existing = match self.api.client.inspect_volume(&name).await {
             Ok(v) => v,
             Err(DockerResponseServerError {
@@ -110,11 +110,11 @@ impl<'a> WorkspaceApi<'a> {
             }) => return Ok(HashMap::new()),
             Err(e) => return Err(e.into()),
         };
-        if existing.labels.get(ROLE).map(String::as_str) != Some(SETTINGS_ROLE)
+        if existing.labels.get(ROLE).map(String::as_str) != Some(TAG_LABELS_ROLE)
             || existing.labels.get(WORKSPACE_KEY).map(String::as_str) != Some(workspace_key)
         {
             return Err(format!(
-                "Volume '{}' exists and is not this workspace's settings. Remove it first.",
+                "Volume '{}' exists and is not this workspace's tag labels. Remove it first.",
                 name
             )
             .into());
@@ -124,7 +124,7 @@ impl<'a> WorkspaceApi<'a> {
 
     // The tags of a workspace as the environment of a process started in it
     pub async fn tag_env(&self, workspace_key: &str) -> Result<Vec<String>, AnyError> {
-        Ok(tags_of(&self.settings(workspace_key).await?)
+        Ok(tags_of(&self.tag_labels(workspace_key).await?)
             .iter()
             .map(|(k, v)| format!("{}{}={}", TAG_ENV_PREFIX, k.to_ascii_uppercase(), v))
             .collect())
@@ -164,7 +164,7 @@ impl<'a> WorkspaceApi<'a> {
     }
 
     // A tag with an empty value is removed.
-    pub async fn set(
+    pub async fn tag(
         &self,
         workspace_key: &str,
         tags: &[(String, String)],
@@ -181,7 +181,7 @@ impl<'a> WorkspaceApi<'a> {
             );
         }
 
-        let current = self.settings(workspace_key).await?;
+        let current = self.tag_labels(workspace_key).await?;
         let mut all_tags = tags_of(&current);
         for (key, value) in tags {
             if value.is_empty() {
@@ -194,7 +194,7 @@ impl<'a> WorkspaceApi<'a> {
             return Err(format!("A workspace takes at most {} tags.", MAX_TAGS).into());
         }
 
-        let name = settings_volume(workspace_key);
+        let name = tag_labels_volume(workspace_key);
         if !current.is_empty() {
             self.api.volume.remove_volume(&name, true).await?;
         }
@@ -205,7 +205,7 @@ impl<'a> WorkspaceApi<'a> {
                 .collect::<Vec<_>>();
             let mut labels = Labels::from(&[
                 Labels::workspace(workspace_key),
-                Labels::role(SETTINGS_ROLE),
+                Labels::role(TAG_LABELS_ROLE),
             ]);
             for (k, v) in &tag_labels {
                 labels.append((k.as_str(), v));

@@ -1146,14 +1146,7 @@ async fn tags_reach_every_container_as_files_and_new_sessions_as_env() {
 
     let hostile = "$(touch /tmp/pwned) `id` 'q' \"d\" ; x";
     env.rooz()
-        .args([
-            "set",
-            &key,
-            "--tag",
-            "issue=PROJ-123",
-            "--tag",
-            &format!("note={}", hostile),
-        ])
+        .args(["tag", &key, "issue=PROJ-123", &format!("note={}", hostile)])
         .assert()
         .success();
 
@@ -1191,7 +1184,7 @@ async fn tags_reach_every_container_as_files_and_new_sessions_as_env() {
     assert_eq!(status(&env)["tags"]["note"], hostile);
 
     env.rooz()
-        .args(["set", &key, "--tag", "issue=PROJ-456", "--tag", "note="])
+        .args(["tag", &key, "issue=PROJ-456", "note="])
         .assert()
         .success();
     assert_eq!(run(&env, None, "cat /run/rooz/tags/issue"), "PROJ-456");
@@ -1202,19 +1195,16 @@ async fn tags_reach_every_container_as_files_and_new_sessions_as_env() {
     );
 
     env.rooz()
-        .args(["set", &key, "--tag", "description=with tags"])
+        .args(["tag", &key, "description=with tags"])
         .assert()
         .success();
     assert_eq!(status(&env)["tags"]["issue"], "PROJ-456");
     assert_eq!(status(&env)["description"], "with tags");
 
     for refused in ["../x=v", "Issue=v", "a/b=v", "issue", "k=a\nb", "k=\x1b[2J"] {
-        env.rooz()
-            .args(["set", &key, "--tag", refused])
-            .assert()
-            .failure();
+        env.rooz().args(["tag", &key, refused]).assert().failure();
     }
-    env.rooz().args(["set", &key]).assert().failure();
+    env.rooz().args(["tag", &key]).assert().failure();
 
     env.rooz()
         .args(["update", &key, "--purge", "--no-pull"])

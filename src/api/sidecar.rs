@@ -168,7 +168,7 @@ impl<'a> WorkspaceApi<'a> {
                 RoozCfg::parse_ports(&mut ports, s.ports.clone())?;
                 let uid = s.uid;
                 let mut container_mounts = self.api.volume.mounts(&s.real_mounts).await?;
-                container_mounts.push(crate::cmd::set::tags_mount(workspace_key));
+                container_mounts.push(crate::cmd::tag::tags_mount(workspace_key));
 
                 let cmd = &s.command.iter().map(|x| x.as_str()).collect::<Vec<_>>();
                 let args = &s.args.iter().map(|k| k.as_str()).collect::<Vec<_>>();

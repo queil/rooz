@@ -27,7 +27,7 @@ pub const SIDECAR_ROLE: &str = "sidecar";
 pub const SIDECAR_RUNTIME_ROLE: &str = "sidecar-runtime";
 pub const FORWARDER_ROLE: &str = "forwarder";
 pub const INSTALL_CHECKPOINT_ROLE: &str = "install-checkpoint";
-pub const SETTINGS_ROLE: &str = "settings";
+pub const TAG_LABELS_ROLE: &str = "tag-labels";
 pub const TAGS_ROLE: &str = "tags";
 
 #[derive(Clone, Debug)]
