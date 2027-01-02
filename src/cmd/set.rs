@@ -11,10 +11,12 @@ use crate::{
     model::{types::AnyError, volume::VolumeFile},
     util::{
         id::sanitize,
-        labels::{DESCRIPTION, Labels, ROLE, SETTINGS_ROLE, TAG_PREFIX, TAGS_ROLE, WORKSPACE_KEY},
+        labels::{Labels, ROLE, SETTINGS_ROLE, TAG_PREFIX, TAGS_ROLE, WORKSPACE_KEY},
     },
 };
 
+// The tag 'rooz list' shows as the workspace's description, in place of the one it was created with
+pub const DESCRIPTION_TAG: &str = "description";
 pub const TAGS_DIR: &str = "/run/rooz/tags";
 pub const TAG_ENV_PREFIX: &str = "ROOZ_TAG_";
 const MAX_TAGS: usize = 32;
@@ -161,12 +163,10 @@ impl<'a> WorkspaceApi<'a> {
         Ok(())
     }
 
-    // An empty description brings back the one the workspace was created with, and a tag with an
-    // empty value is removed.
+    // A tag with an empty value is removed.
     pub async fn set(
         &self,
         workspace_key: &str,
-        description: Option<&str>,
         tags: &[(String, String)],
     ) -> Result<(), AnyError> {
         if self
@@ -182,11 +182,6 @@ impl<'a> WorkspaceApi<'a> {
         }
 
         let current = self.settings(workspace_key).await?;
-        let description = match description {
-            Some(d) => Some(d.to_string()),
-            None => current.get(DESCRIPTION).cloned(),
-        }
-        .filter(|d| !d.is_empty());
         let mut all_tags = tags_of(&current);
         for (key, value) in tags {
             if value.is_empty() {
@@ -203,7 +198,7 @@ impl<'a> WorkspaceApi<'a> {
         if !current.is_empty() {
             self.api.volume.remove_volume(&name, true).await?;
         }
-        if description.is_some() || !all_tags.is_empty() {
+        if !all_tags.is_empty() {
             let tag_labels = all_tags
                 .iter()
                 .map(|(k, v)| (format!("{}{}", TAG_PREFIX, k), v.as_str()))
@@ -212,9 +207,6 @@ impl<'a> WorkspaceApi<'a> {
                 Labels::workspace(workspace_key),
                 Labels::role(SETTINGS_ROLE),
             ]);
-            if let Some(d) = &description {
-                labels.append(Labels::description(d));
-            }
             for (k, v) in &tag_labels {
                 labels.append((k.as_str(), v));
             }
@@ -228,9 +220,6 @@ impl<'a> WorkspaceApi<'a> {
                 .await?;
         }
 
-        if tags.is_empty() {
-            return Ok(());
-        }
         self.ensure_tags_volume(workspace_key).await?;
         let files = all_tags
             .iter()

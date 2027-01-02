@@ -404,19 +404,14 @@ async fn run() -> Result<(), AnyError> {
         } => rooz.status(&name, json).await?,
 
         Cli {
-            command:
-                Set(SetParams {
-                    name,
-                    description,
-                    tag,
-                }),
+            command: Set(SetParams { name, tag }),
             ..
         } => {
             let tags = tag
                 .iter()
                 .map(|t| rooz::cmd::set::parse_tag(t))
                 .collect::<Result<Vec<_>, _>>()?;
-            workspace.set(&name, description.as_deref(), &tags).await?;
+            workspace.set(&name, &tags).await?;
         }
 
         Cli {

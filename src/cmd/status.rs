@@ -6,7 +6,7 @@ use crate::{
     api::Api,
     cmd::{
         list::{human_age, now_secs},
-        set::{printable, tags_of},
+        set::{DESCRIPTION_TAG, printable, tags_of},
     },
     model::types::AnyError,
     util::labels::{
@@ -118,9 +118,7 @@ impl<'a> Api<'a> {
             .iter()
             .find(|v| v.labels.get(ROLE).map(String::as_str) == Some(SETTINGS_ROLE));
         let tags = settings.map(|v| tags_of(&v.labels)).unwrap_or_default();
-        let description = settings
-            .and_then(|v| v.labels.get(DESCRIPTION).cloned())
-            .or(created_with);
+        let description = tags.get(DESCRIPTION_TAG).cloned().or(created_with);
         let mut volumes = listed
             .into_iter()
             .map(|v| VolumeRow {

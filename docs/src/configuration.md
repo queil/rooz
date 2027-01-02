@@ -45,8 +45,8 @@ them; set `ROOZ_REQUIRE_SECURE_TRANSPORT=true` to refuse them.
 
 Free text shown in the last column of `rooz list` (and as `description` in `--json`), e.g. to find a
 workspace with `fzf`. Set it in a config file or with `--description` on `rooz new`; the flag wins.
-`rooz set <workspace> --description <text>` changes it later for that workspace alone and wins over both; an
-empty text brings back the one it was created with.
+`rooz set <workspace> --tag description=<text>` changes it later for that workspace alone and wins over
+both; removing the tag brings back the one it was created with. See [Tags](#tags).
 
 ```yaml
 description: billing API, payments refactor
@@ -70,6 +70,7 @@ rooz set myworkspace --tag area=          # an empty value removes the tag
   environment is fixed when a process starts: one already running keeps the values it started with.
   `env` keys with this prefix are refused.
 * `rooz status` and `rooz list --json` show them.
+* The `description` tag is the workspace's description in `rooz list` and `rooz status`.
 * A key is lowercase letters, digits and underscores, starting with a letter, at most 32 characters.
   A value is at most 256 characters without control characters. A workspace takes 32 tags.
 * Tags are not for secrets: everything in the workspace and everyone with engine access reads them.

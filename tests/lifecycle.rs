@@ -517,11 +517,11 @@ async fn set_changes_the_description_of_an_existing_workspace() {
     assert_eq!(described(&env), "as created");
 
     env.rooz()
-        .args(["set", &key, "--description", "first task"])
+        .args(["set", &key, "--tag", "description=first task"])
         .assert()
         .success();
     env.rooz()
-        .args(["set", &key, "--description", "second task"])
+        .args(["set", &key, "--tag", "description=second task"])
         .assert()
         .success();
     let list = env.rooz().args(["list", "--json"]).assert().success();
@@ -542,18 +542,18 @@ async fn set_changes_the_description_of_an_existing_workspace() {
     assert_eq!(described(&env), "second task");
 
     env.rooz()
-        .args(["set", &key, "--description", ""])
+        .args(["set", &key, "--tag", "description="])
         .assert()
         .success();
     assert_eq!(described(&env), "as created");
 
     env.rooz()
-        .args(["set", "no-such-workspace", "--description", "text"])
+        .args(["set", "no-such-workspace", "--tag", "description=text"])
         .assert()
         .failure();
 
     env.rooz()
-        .args(["set", &key, "--description", "to be removed"])
+        .args(["set", &key, "--tag", "description=to be removed"])
         .assert()
         .success();
     env.rooz().args(["rm", &key, "--force"]).assert().success();

@@ -363,21 +363,14 @@ pub struct CachePruneParams {
 }
 
 #[derive(Parser, Debug)]
-#[command(
-    about = "Changes a setting of an existing workspace without rebuilding it",
-    group(clap::ArgGroup::new("setting").required(true).multiple(true).args(["description", "tag"]))
-)]
+#[command(about = "Changes a setting of an existing workspace without rebuilding it")]
 pub struct SetParams {
     pub name: String,
     #[arg(
         long,
-        help = "The new description, shown by 'rooz list'; an empty one brings back the description the workspace was created with"
-    )]
-    pub description: Option<String>,
-    #[arg(
-        long,
+        required = true,
         value_name = "KEY=VALUE",
-        help = "A tag of the workspace, repeatable: its containers read it from /run/rooz/tags/<key> and new sessions get it as ROOZ_TAG_<KEY>; an empty value removes it. Not for secrets"
+        help = "A tag of the workspace, repeatable: its containers read it from /run/rooz/tags/<key> and new sessions get it as ROOZ_TAG_<KEY>; an empty value removes it. The 'description' tag is the description 'rooz list' shows. Not for secrets"
     )]
     pub tag: Vec<String>,
 }

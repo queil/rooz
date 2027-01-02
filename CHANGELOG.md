@@ -12,16 +12,15 @@ file - see the git history.
 
 ### Added
 
-- `rooz set <workspace> --description <text>` sets a workspace's description after it was created,
-  running or not, without rebuilding it: several workspaces made from one config can each say what
-  they are for. An empty text brings back the one from `rooz new`. It wins over the config's
-  `description`, and is kept across `rooz update` (with `--purge` too) and `rooz move`.
 - `rooz set <workspace> --tag <key>=<value>` (repeatable; an empty value removes the tag) attaches
-  key-values to a workspace, e.g. the issue it is for. Every container of the workspace reads a tag
-  from `/run/rooz/tags/<key>`, a read-only file that follows each `rooz set`, and sessions started
-  by `rooz enter` and `rooz exec` get it as `ROOZ_TAG_<KEY>`. Kept across `rooz update` and
-  `rooz move`. A workspace created by an older rooz gets the files after a `rooz update`. Tags are
-  not for secrets.
+  key-values to a workspace after it was created, running or not, without rebuilding it: e.g. the
+  issue it is for. Every container of the workspace reads a tag from `/run/rooz/tags/<key>`, a
+  read-only file that follows each `rooz set`, and sessions started by `rooz enter` and `rooz exec`
+  get it as `ROOZ_TAG_<KEY>`. Kept across `rooz update` (with `--purge` too) and `rooz move`. A
+  workspace created by an older rooz gets the files after a `rooz update`. Tags are not for secrets.
+- The `description` tag is the workspace's description: `rooz list` shows it in place of the one
+  from the config or `rooz new --description`, so several workspaces made from one config can each
+  say what they are for. Removing the tag brings back the one from creation.
 - `rooz status` shows the workspace's description and tags (`description` and `tags` in `--json`);
   `rooz list --json` has `tags` too.
 

@@ -1202,7 +1202,7 @@ async fn tags_reach_every_container_as_files_and_new_sessions_as_env() {
     );
 
     env.rooz()
-        .args(["set", &key, "--description", "with tags"])
+        .args(["set", &key, "--tag", "description=with tags"])
         .assert()
         .success();
     assert_eq!(status(&env)["tags"]["issue"], "PROJ-456");
