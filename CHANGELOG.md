@@ -12,11 +12,11 @@ file - see the git history.
 
 ### Added
 
-- `rooz describe <workspace> <text>` sets a workspace's description after it was created, running or
-  not, without rebuilding it: several workspaces made from one config can each say what they are for.
-  Without a text it prints the description; an empty text brings back the one from `rooz new`. It
-  wins over the config's `description`, and is kept across `rooz update` (with `--purge` too) and
-  `rooz move`.
+- `rooz set <workspace> --description <text>` sets a workspace's description after it was created,
+  running or not, without rebuilding it: several workspaces made from one config can each say what
+  they are for. An empty text brings back the one from `rooz new`. It wins over the config's
+  `description`, and is kept across `rooz update` (with `--purge` too) and `rooz move`.
+- `rooz status` shows the workspace's description (`description` in `--json`).
 
 ## [0.183.0] - 2027-01-02
 

@@ -480,15 +480,22 @@ async fn a_container_that_exits_at_once_is_reported_with_its_exit_code() {
 }
 
 #[tokio::test]
-async fn describe_changes_the_description_of_an_existing_workspace() {
+async fn set_changes_the_description_of_an_existing_workspace() {
     let Some(env) = TestEnv::from_env() else {
         return;
     };
     let key = unique_key("describe");
     let described = |env: &TestEnv| {
-        let out = env.rooz().args(["describe", &key]).assert().success();
-        String::from_utf8_lossy(&out.get_output().stdout)
-            .trim_end()
+        let out = env
+            .rooz()
+            .args(["status", &key, "--json"])
+            .assert()
+            .success();
+        let status: serde_json::Value =
+            serde_json::from_slice(&out.get_output().stdout).expect("status --json is JSON");
+        status["description"]
+            .as_str()
+            .unwrap_or_default()
             .to_string()
     };
 
@@ -510,11 +517,11 @@ async fn describe_changes_the_description_of_an_existing_workspace() {
     assert_eq!(described(&env), "as created");
 
     env.rooz()
-        .args(["describe", &key, "first task"])
+        .args(["set", &key, "--description", "first task"])
         .assert()
         .success();
     env.rooz()
-        .args(["describe", &key, "second task"])
+        .args(["set", &key, "--description", "second task"])
         .assert()
         .success();
     let list = env.rooz().args(["list", "--json"]).assert().success();
@@ -534,16 +541,19 @@ async fn describe_changes_the_description_of_an_existing_workspace() {
         .success();
     assert_eq!(described(&env), "second task");
 
-    env.rooz().args(["describe", &key, ""]).assert().success();
+    env.rooz()
+        .args(["set", &key, "--description", ""])
+        .assert()
+        .success();
     assert_eq!(described(&env), "as created");
 
     env.rooz()
-        .args(["describe", "no-such-workspace", "text"])
+        .args(["set", "no-such-workspace", "--description", "text"])
         .assert()
         .failure();
 
     env.rooz()
-        .args(["describe", &key, "to be removed"])
+        .args(["set", &key, "--description", "to be removed"])
         .assert()
         .success();
     env.rooz().args(["rm", &key, "--force"]).assert().success();

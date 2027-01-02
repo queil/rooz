@@ -363,19 +363,19 @@ pub struct CachePruneParams {
 }
 
 #[derive(Parser, Debug)]
-#[command(
-    about = "Sets a workspace's description, shown by 'rooz list'; prints it when none is given"
-)]
-pub struct DescribeParams {
+#[command(about = "Changes a setting of an existing workspace without rebuilding it")]
+pub struct SetParams {
     pub name: String,
     #[arg(
-        help = "The new description; an empty one brings back the description the workspace was created with"
+        long,
+        required = true,
+        help = "The new description, shown by 'rooz list'; an empty one brings back the description the workspace was created with"
     )]
     pub description: Option<String>,
 }
 
 #[derive(Parser, Debug)]
-#[command(about = "Shows a workspace's containers, volumes and config origin")]
+#[command(about = "Shows a workspace's containers, volumes, config origin and description")]
 pub struct StatusParams {
     pub name: String,
     #[arg(long, help = "Prints JSON instead of text")]
@@ -581,7 +581,7 @@ pub enum Commands {
     Move(MoveParams),
     Internal(InternalParams),
     List(ListParams),
-    Describe(DescribeParams),
+    Set(SetParams),
     Cache(CacheParams),
     Doctor(DoctorParams),
     Status(StatusParams),

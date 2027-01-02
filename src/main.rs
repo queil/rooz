@@ -6,8 +6,8 @@ use rooz::{
     cli::{
         Cli,
         Commands::{
-            Cache, Code, Config, Describe, Doctor, Egress, Enter, Exec, Internal, List, Logs, Move,
-            New, Remote, Remove, Restart, Start, Status, Stop, System, Tmp, Update,
+            Cache, Code, Config, Doctor, Egress, Enter, Exec, Internal, List, Logs, Move, New,
+            Remote, Remove, Restart, Set, Start, Status, Stop, System, Tmp, Update,
         },
         CompletionParams, ConfigureParams, ListParams, NewParams, RemoveParams, ShowConfigParams,
         StopParams, TmpParams,
@@ -24,9 +24,9 @@ use clap_complete::generate;
 use colored::Colorize;
 use rooz::api::{ConfigApi, CryptApi};
 use rooz::cli::{
-    CacheCommands, CacheParams, CodeParams, DescribeParams, EditConfigParams, EgressCommands,
-    EgressParams, EnterParams, ExecParams, InternalCommands, InternalParams, LogsParams,
-    MoveParams, RestartParams, StartParams, StatusParams, TemplateConfigParams, UpdateParams,
+    CacheCommands, CacheParams, CodeParams, EditConfigParams, EgressCommands, EgressParams,
+    EnterParams, ExecParams, InternalCommands, InternalParams, LogsParams, MoveParams,
+    RestartParams, SetParams, StartParams, StatusParams, TemplateConfigParams, UpdateParams,
 };
 use rooz::cmd::plan::PlanMode;
 use rooz::cmd::update::UpdateMode;
@@ -404,9 +404,13 @@ async fn run() -> Result<(), AnyError> {
         } => rooz.status(&name, json).await?,
 
         Cli {
-            command: Describe(DescribeParams { name, description }),
+            command: Set(SetParams { name, description }),
             ..
-        } => workspace.describe(&name, description.as_deref()).await?,
+        } => {
+            if let Some(description) = description {
+                workspace.set_description(&name, &description).await?;
+            }
+        }
 
         Cli {
             command:

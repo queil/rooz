@@ -1,6 +1,5 @@
 pub mod cache;
 pub mod config;
-pub mod describe;
 pub mod doctor;
 pub mod egress;
 pub mod init;
@@ -12,5 +11,6 @@ pub mod new;
 pub mod plan;
 pub mod prune;
 pub mod remote;
+pub mod set;
 pub mod status;
 pub mod update;

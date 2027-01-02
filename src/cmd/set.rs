@@ -5,7 +5,7 @@ use crate::{
     model::types::AnyError,
     util::{
         id::sanitize,
-        labels::{DESCRIPTION, DESCRIPTION_ROLE, Labels, ROLE, WORK_ROLE, WORKSPACE_KEY},
+        labels::{DESCRIPTION_ROLE, Labels, ROLE, WORKSPACE_KEY},
     },
 };
 
@@ -14,10 +14,10 @@ pub fn description_volume(workspace_key: &str) -> String {
 }
 
 impl<'a> WorkspaceApi<'a> {
-    pub async fn describe(
+    pub async fn set_description(
         &self,
         workspace_key: &str,
-        description: Option<&str>,
+        description: &str,
     ) -> Result<(), AnyError> {
         if self
             .api
@@ -49,24 +49,6 @@ impl<'a> WorkspaceApi<'a> {
             )
             .into());
         }
-
-        let Some(description) = description else {
-            let current = match existing.and_then(|v| v.labels.get(DESCRIPTION).cloned()) {
-                Some(d) => Some(d),
-                None => self
-                    .api
-                    .container
-                    .get_single(&Labels::from(&[
-                        Labels::workspace(workspace_key),
-                        Labels::role(WORK_ROLE),
-                    ]))
-                    .await?
-                    .and_then(|c| c.labels)
-                    .and_then(|l| l.get(DESCRIPTION).cloned()),
-            };
-            println!("{}", current.unwrap_or_default());
-            return Ok(());
-        };
 
         if existing.is_some() {
             self.api.volume.remove_volume(&name, true).await?;
