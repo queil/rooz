@@ -480,6 +480,77 @@ async fn a_container_that_exits_at_once_is_reported_with_its_exit_code() {
 }
 
 #[tokio::test]
+async fn describe_changes_the_description_of_an_existing_workspace() {
+    let Some(env) = TestEnv::from_env() else {
+        return;
+    };
+    let key = unique_key("describe");
+    let described = |env: &TestEnv| {
+        let out = env.rooz().args(["describe", &key]).assert().success();
+        String::from_utf8_lossy(&out.get_output().stdout)
+            .trim_end()
+            .to_string()
+    };
+
+    env.rooz()
+        .args(["system", "init", "--force"])
+        .assert()
+        .success();
+    env.rooz()
+        .args([
+            "new",
+            &key,
+            "--image",
+            "alpine:latest",
+            "--description",
+            "as created",
+        ])
+        .assert()
+        .success();
+    assert_eq!(described(&env), "as created");
+
+    env.rooz()
+        .args(["describe", &key, "first task"])
+        .assert()
+        .success();
+    env.rooz()
+        .args(["describe", &key, "second task"])
+        .assert()
+        .success();
+    let list = env.rooz().args(["list", "--json"]).assert().success();
+    let rows: serde_json::Value =
+        serde_json::from_slice(&list.get_output().stdout).expect("list --json is JSON");
+    let row = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == key.as_str())
+        .expect("workspace listed");
+    assert_eq!(row["description"], "second task");
+
+    env.rooz()
+        .args(["update", &key, "--purge", "--no-pull"])
+        .assert()
+        .success();
+    assert_eq!(described(&env), "second task");
+
+    env.rooz().args(["describe", &key, ""]).assert().success();
+    assert_eq!(described(&env), "as created");
+
+    env.rooz()
+        .args(["describe", "no-such-workspace", "text"])
+        .assert()
+        .failure();
+
+    env.rooz()
+        .args(["describe", &key, "to be removed"])
+        .assert()
+        .success();
+    env.rooz().args(["rm", &key, "--force"]).assert().success();
+    assert!(env.volumes_by_workspace(&key).await.is_empty());
+}
+
+#[tokio::test]
 async fn list_status_and_logs_describe_a_workspace() {
     let Some(env) = TestEnv::from_env() else {
         return;

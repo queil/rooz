@@ -2,7 +2,8 @@ use crate::{
     api::Api,
     model::types::AnyError,
     util::labels::{
-        CONFIG_ORIGIN, DESCRIPTION, Labels, WORK_ROLE, WORKSPACE_CONFIG_ROLE, WORKSPACE_KEY,
+        CONFIG_ORIGIN, DESCRIPTION, DESCRIPTION_ROLE, Labels, WORK_ROLE, WORKSPACE_CONFIG_ROLE,
+        WORKSPACE_KEY,
     },
 };
 
@@ -60,6 +61,15 @@ impl<'a> Api<'a> {
 
         let volumes = self.client.list_volumes(Some(list_options)).await?;
 
+        let described = self
+            .client
+            .list_volumes(Some(ListVolumesOptions {
+                filters: Some(Labels::from(&[Labels::role(DESCRIPTION_ROLE)]).into()),
+            }))
+            .await?
+            .volumes
+            .unwrap_or_default();
+
         let container_labels = Labels::from(&[Labels::role(WORK_ROLE)]);
 
         let options = Some(ListContainersOptions {
@@ -99,9 +109,13 @@ impl<'a> Api<'a> {
                     .get(CONFIG_ORIGIN)
                     .cloned()
                     .unwrap_or_else(|| "cli".to_string()),
-                description: container
-                    .and_then(|c| c.labels.as_ref())
-                    .and_then(|l| l.get(DESCRIPTION))
+                description: described
+                    .iter()
+                    .find(|d| d.labels.get(WORKSPACE_KEY) == Some(workspace_key))
+                    .and_then(|d| d.labels.get(DESCRIPTION))
+                    .or(container
+                        .and_then(|c| c.labels.as_ref())
+                        .and_then(|l| l.get(DESCRIPTION)))
                     .cloned(),
             });
         }

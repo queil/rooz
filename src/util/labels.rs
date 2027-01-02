@@ -26,6 +26,7 @@ pub const SIDECAR_ROLE: &str = "sidecar";
 pub const SIDECAR_RUNTIME_ROLE: &str = "sidecar-runtime";
 pub const FORWARDER_ROLE: &str = "forwarder";
 pub const INSTALL_CHECKPOINT_ROLE: &str = "install-checkpoint";
+pub const DESCRIPTION_ROLE: &str = "description";
 
 #[derive(Clone, Debug)]
 pub struct KeyValue {

@@ -8,6 +8,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases before 0.159.0 predate this
 file - see the git history.
 
+## [Unreleased]
+
+### Added
+
+- `rooz describe <workspace> <text>` sets a workspace's description after it was created, running or
+  not, without rebuilding it: several workspaces made from one config can each say what they are for.
+  Without a text it prints the description; an empty text brings back the one from `rooz new`. It
+  wins over the config's `description`, and is kept across `rooz update` (with `--purge` too) and
+  `rooz move`.
+
 ## [0.183.0] - 2027-01-02
 
 ### Fixed

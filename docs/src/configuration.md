@@ -45,6 +45,8 @@ them; set `ROOZ_REQUIRE_SECURE_TRANSPORT=true` to refuse them.
 
 Free text shown in the last column of `rooz list` (and as `description` in `--json`), e.g. to find a
 workspace with `fzf`. Set it in a config file or with `--description` on `rooz new`; the flag wins.
+`rooz describe <workspace> <text>` changes it later for that workspace alone and wins over both; an
+empty text brings back the one it was created with.
 
 ```yaml
 description: billing API, payments refactor

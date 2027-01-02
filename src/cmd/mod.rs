@@ -1,5 +1,6 @@
 pub mod cache;
 pub mod config;
+pub mod describe;
 pub mod doctor;
 pub mod egress;
 pub mod init;
