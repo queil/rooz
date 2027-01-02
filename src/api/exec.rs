@@ -168,7 +168,21 @@ async fn resize_tty(client: &Docker, exec_id: &str) {
 
 pub const HUNG_UP: i64 = 129;
 
-fn hang_up_script(ids: &str) -> String {
+const HANG_UP_MARK: &str = "7777;rooz-hang-up";
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+fn hang_up_script(ids: &str, mark: bool) -> String {
+    let mark = if mark {
+        format!(
+            "\n  printf '\\033]{}\\007' 2>/dev/null > \"$d/fd/0\"",
+            HANG_UP_MARK
+        )
+    } else {
+        String::new()
+    };
     format!(
         r#"for d in /proc/[0-9]*; do
   p=${{d#/proc/}}
@@ -176,23 +190,34 @@ fn hang_up_script(ids: &str) -> String {
   s=$(sed 's/^.*) //' "$d/stat" 2>/dev/null) || continue
   set -- $s
   [ "$2" = 0 ] && [ "$4" = "$p" ] || continue
-  live=1
+  live=1{mark}
   [ "$6" -gt 0 ] && kill -s HUP "-$6" 2>/dev/null
   kill -s HUP "$p" 2>/dev/null
 done"#,
         env = SESSION_ENV,
         ids = ids,
+        mark = mark,
     )
 }
 
 impl<'a> ExecApi<'a> {
-    async fn handle_output<S>(&self, mut output: S)
+    async fn handle_output<S>(&self, mut output: S) -> bool
     where
         S: Stream<Item = Result<LogOutput, Error>> + Unpin,
     {
+        let mark = format!("\x1b]{}\x07", HANG_UP_MARK).into_bytes();
+        let mut recent = Vec::<u8>::new();
+        let mut hung_up = false;
         let mut stdout = tokio::io::stdout();
         while let Some(Ok(out)) = output.next().await {
             let bytes = out.into_bytes();
+
+            if !hung_up {
+                recent.extend_from_slice(&bytes);
+                hung_up = contains(&recent, &mark);
+                let keep_from = recent.len().saturating_sub(mark.len() - 1);
+                recent.drain(..keep_from);
+            }
 
             while stdout.write_all(&bytes).await.is_err() {
                 sleep(Duration::from_millis(10)).await;
@@ -202,6 +227,7 @@ impl<'a> ExecApi<'a> {
                 sleep(Duration::from_millis(10)).await;
             }
         }
+        hung_up
     }
 
     async fn start_tty(&self, exec_id: &str) -> Result<i64, AnyError> {
@@ -257,13 +283,17 @@ impl<'a> ExecApi<'a> {
                         }
                     });
 
-                    self.handle_output(output).await;
+                    let hung_up = self.handle_output(output).await;
 
                     s.send(true).ok();
 
-                    handle.await??;
+                    let input = handle.await;
                     resize_handle.await.ok();
                     drop(raw_mode);
+                    if hung_up {
+                        return Ok(HUNG_UP);
+                    }
+                    input??;
                     // an exec still running once its stream ended was dropped, not exited
                     // if this fails the calling code loops retrying to connect to the session
                     return self.ensure_ended(exec_id).await;
@@ -452,7 +482,7 @@ impl<'a> ExecApi<'a> {
         user: Option<&str>,
         sessions: &[String],
     ) -> Result<(), AnyError> {
-        let script = format!("{}\ntrue", hang_up_script(&sessions.join("|")));
+        let script = format!("{}\ntrue", hang_up_script(&sessions.join("|"), false));
         self.run(
             "hang-up",
             container_id,
@@ -476,7 +506,7 @@ while :; do
 done
 [ -z "$any" ] || sleep 0.3
 true"#,
-            hang_up = hang_up_script(".+"),
+            hang_up = hang_up_script(".+", true),
         );
         for user in [None, Some(constants::ROOT_UID)] {
             self.run(
