@@ -1108,3 +1108,124 @@ async fn a_sidecars_empty_volumes_belong_to_its_user() {
     env.rooz().args(["rm", &key, "--force"]).assert().success();
     let _ = fs::remove_file(&cfg_path);
 }
+
+#[tokio::test]
+async fn tags_reach_every_container_as_files_and_new_sessions_as_env() {
+    let Some(env) = TestEnv::from_env() else {
+        return;
+    };
+    let key = unique_key("tags");
+    let (cfg_path, sidecar_name) = sidecar_cfg(&key);
+    let run = |env: &TestEnv, container: Option<&str>, script: &str| {
+        let mut args = vec!["exec", key.as_str()];
+        if let Some(c) = container {
+            args.extend(["--container", c]);
+        }
+        args.extend(["--", "sh", "-c", script]);
+        let out = env.rooz().args(args).assert().success();
+        String::from_utf8_lossy(&out.get_output().stdout).to_string()
+    };
+    let status = |env: &TestEnv| -> serde_json::Value {
+        let out = env
+            .rooz()
+            .args(["status", &key, "--json"])
+            .assert()
+            .success();
+        serde_json::from_slice(&out.get_output().stdout).expect("status --json is JSON")
+    };
+
+    env.rooz()
+        .args(["system", "init", "--force"])
+        .assert()
+        .success();
+    env.rooz()
+        .args(["new", &key, "--config", &cfg_path])
+        .assert()
+        .success();
+    assert_eq!(run(&env, None, "ls /run/rooz/tags | wc -l").trim(), "0");
+
+    let hostile = "$(touch /tmp/pwned) `id` 'q' \"d\" ; x";
+    env.rooz()
+        .args([
+            "set",
+            &key,
+            "--tag",
+            "issue=PROJ-123",
+            "--tag",
+            &format!("note={}", hostile),
+        ])
+        .assert()
+        .success();
+
+    for container in [None, Some(sidecar_name.as_str())] {
+        assert_eq!(run(&env, container, "cat /run/rooz/tags/issue"), "PROJ-123");
+        assert_eq!(run(&env, container, "cat /run/rooz/tags/note"), hostile);
+        assert_eq!(
+            run(
+                &env,
+                container,
+                "printf %s \"$ROOZ_TAG_ISSUE|$ROOZ_TAG_NOTE\""
+            ),
+            format!("PROJ-123|{}", hostile)
+        );
+        assert_eq!(
+            run(
+                &env,
+                container,
+                "touch /run/rooz/tags/x 2>/dev/null && echo writable || echo read-only"
+            )
+            .trim(),
+            "read-only"
+        );
+        assert_eq!(
+            run(
+                &env,
+                container,
+                "[ -e /tmp/pwned ] && echo ran || echo inert"
+            )
+            .trim(),
+            "inert"
+        );
+    }
+    assert_eq!(status(&env)["tags"]["issue"], "PROJ-123");
+    assert_eq!(status(&env)["tags"]["note"], hostile);
+
+    env.rooz()
+        .args(["set", &key, "--tag", "issue=PROJ-456", "--tag", "note="])
+        .assert()
+        .success();
+    assert_eq!(run(&env, None, "cat /run/rooz/tags/issue"), "PROJ-456");
+    assert_eq!(run(&env, None, "ls /run/rooz/tags").trim(), "issue");
+    assert_eq!(
+        run(&env, None, "printf %s \"${ROOZ_TAG_NOTE-unset}\""),
+        "unset"
+    );
+
+    env.rooz()
+        .args(["set", &key, "--description", "with tags"])
+        .assert()
+        .success();
+    assert_eq!(status(&env)["tags"]["issue"], "PROJ-456");
+    assert_eq!(status(&env)["description"], "with tags");
+
+    for refused in ["../x=v", "Issue=v", "a/b=v", "issue", "k=a\nb", "k=\x1b[2J"] {
+        env.rooz()
+            .args(["set", &key, "--tag", refused])
+            .assert()
+            .failure();
+    }
+    env.rooz().args(["set", &key]).assert().failure();
+
+    env.rooz()
+        .args(["update", &key, "--purge", "--no-pull"])
+        .assert()
+        .success();
+    assert_eq!(
+        run(&env, Some(&sidecar_name), "cat /run/rooz/tags/issue"),
+        "PROJ-456"
+    );
+    assert_eq!(run(&env, None, "printf %s \"$ROOZ_TAG_ISSUE\""), "PROJ-456");
+
+    env.rooz().args(["rm", &key, "--force"]).assert().success();
+    assert!(env.volumes_by_workspace(&key).await.is_empty());
+}

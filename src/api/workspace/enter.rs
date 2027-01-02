@@ -102,6 +102,10 @@ impl<'a> WorkspaceApi<'a> {
             self.api.exec.ensure_user(container_id).await?;
         }
 
+        let tags = self.tag_env(workspace_key).await.unwrap_or_else(|e| {
+            log::debug!("{}", e);
+            vec![]
+        });
         self.api
             .exec
             .passthrough(
@@ -109,6 +113,7 @@ impl<'a> WorkspaceApi<'a> {
                 working_dir,
                 root.then_some(constants::ROOT_USER),
                 cmd,
+                &tags,
             )
             .await
     }
@@ -259,6 +264,10 @@ impl<'a> WorkspaceApi<'a> {
                 }
 
                 let session = random_suffix("session");
+                let tags = self.tag_env(workspace_key).await.unwrap_or_else(|e| {
+                    log::debug!("{}", e);
+                    vec![]
+                });
                 let ended = self
                     .api
                     .exec
@@ -269,6 +278,7 @@ impl<'a> WorkspaceApi<'a> {
                         user,
                         Some(shell_value.iter().map(|v| v.as_str()).collect::<Vec<_>>()),
                         Some(&session),
+                        &tags,
                     )
                     .await;
                 let code = match &ended {

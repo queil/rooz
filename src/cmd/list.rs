@@ -1,8 +1,9 @@
 use crate::{
     api::Api,
+    cmd::set::{printable, tags_of},
     model::types::AnyError,
     util::labels::{
-        CONFIG_ORIGIN, DESCRIPTION, DESCRIPTION_ROLE, Labels, WORK_ROLE, WORKSPACE_CONFIG_ROLE,
+        CONFIG_ORIGIN, DESCRIPTION, Labels, SETTINGS_ROLE, WORK_ROLE, WORKSPACE_CONFIG_ROLE,
         WORKSPACE_KEY,
     },
 };
@@ -35,6 +36,7 @@ struct WorkspaceJson {
     created: Option<i64>,
     origin: String,
     description: Option<String>,
+    tags: std::collections::BTreeMap<String, String>,
 }
 
 pub fn now_secs() -> i64 {
@@ -64,7 +66,7 @@ impl<'a> Api<'a> {
         let described = self
             .client
             .list_volumes(Some(ListVolumesOptions {
-                filters: Some(Labels::from(&[Labels::role(DESCRIPTION_ROLE)]).into()),
+                filters: Some(Labels::from(&[Labels::role(SETTINGS_ROLE)]).into()),
             }))
             .await?
             .volumes
@@ -96,6 +98,9 @@ impl<'a> Api<'a> {
                     .and_then(|l| l.get(WORKSPACE_KEY))
                     .is_some_and(|key| key == workspace_key)
             });
+            let settings = described
+                .iter()
+                .find(|d| d.labels.get(WORKSPACE_KEY) == Some(workspace_key));
             rows.push(WorkspaceJson {
                 name: workspace_key.to_string(),
                 status: container
@@ -109,9 +114,8 @@ impl<'a> Api<'a> {
                     .get(CONFIG_ORIGIN)
                     .cloned()
                     .unwrap_or_else(|| "cli".to_string()),
-                description: described
-                    .iter()
-                    .find(|d| d.labels.get(WORKSPACE_KEY) == Some(workspace_key))
+                tags: settings.map(|d| tags_of(&d.labels)).unwrap_or_default(),
+                description: settings
                     .and_then(|d| d.labels.get(DESCRIPTION))
                     .or(container
                         .and_then(|c| c.labels.as_ref())
@@ -134,12 +138,7 @@ impl<'a> Api<'a> {
             status: r.status,
             image: r.image,
             origin: r.origin,
-            description: r
-                .description
-                .unwrap_or_default()
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" "),
+            description: printable(&r.description.unwrap_or_default()),
         });
 
         println!("{}", Table::new(views).with(Style::blank()));

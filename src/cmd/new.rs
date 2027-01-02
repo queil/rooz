@@ -628,6 +628,7 @@ impl<'a> WorkspaceApi<'a> {
             ..*work_spec
         };
 
+        self.ensure_tags_volume(workspace_key).await?;
         progress::phase("container", work_spec.container_name);
         // made again below, once the containers they serve are there
         self.remove_forwarders(workspace_key).await?;

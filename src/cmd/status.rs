@@ -4,11 +4,13 @@ use tabled::{Table, Tabled, settings::Style};
 
 use crate::{
     api::Api,
-    cmd::list::{human_age, now_secs},
+    cmd::{
+        list::{human_age, now_secs},
+        set::{printable, tags_of},
+    },
     model::types::AnyError,
     util::labels::{
-        CONFIG_ORIGIN, DESCRIPTION, DESCRIPTION_ROLE, Labels, ROLE, WORK_ROLE,
-        WORKSPACE_CONFIG_ROLE,
+        CONFIG_ORIGIN, DESCRIPTION, Labels, ROLE, SETTINGS_ROLE, WORK_ROLE, WORKSPACE_CONFIG_ROLE,
     },
 };
 
@@ -42,6 +44,7 @@ struct Status {
     name: String,
     origin: String,
     description: Option<String>,
+    tags: std::collections::BTreeMap<String, String>,
     created: Option<String>,
     containers: Vec<ContainerRow>,
     volumes: Vec<VolumeRow>,
@@ -111,9 +114,11 @@ impl<'a> Api<'a> {
             .await?
             .volumes
             .unwrap_or_default();
-        let description = listed
+        let settings = listed
             .iter()
-            .find(|v| v.labels.get(ROLE).map(String::as_str) == Some(DESCRIPTION_ROLE))
+            .find(|v| v.labels.get(ROLE).map(String::as_str) == Some(SETTINGS_ROLE));
+        let tags = settings.map(|v| tags_of(&v.labels)).unwrap_or_default();
+        let description = settings
             .and_then(|v| v.labels.get(DESCRIPTION).cloned())
             .or(created_with);
         let mut volumes = listed
@@ -133,6 +138,7 @@ impl<'a> Api<'a> {
                 .cloned()
                 .unwrap_or_else(|| "cli".to_string()),
             description,
+            tags,
             created: config_volume.created_at.clone(),
             containers,
             volumes,
@@ -146,9 +152,17 @@ impl<'a> Api<'a> {
         println!("Workspace:   {}", status.name);
         println!("Config:      {}", status.origin);
         if let Some(description) = &status.description {
+            println!("Description: {}", printable(description));
+        }
+        if !status.tags.is_empty() {
             println!(
-                "Description: {}",
-                description.split_whitespace().collect::<Vec<_>>().join(" ")
+                "Tags:        {}",
+                status
+                    .tags
+                    .iter()
+                    .map(|(k, v)| format!("{}={}", k, printable(v)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             );
         }
         if let Some(created) = &status.created {

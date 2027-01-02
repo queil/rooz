@@ -52,6 +52,30 @@ empty text brings back the one it was created with.
 description: billing API, payments refactor
 ```
 
+## Tags
+
+Key-values about what a workspace is for, e.g. the issue being worked on. They are not part of the
+config: set them per workspace, at any time, without rebuilding it.
+
+```sh
+rooz set myworkspace --tag issue=PROJ-123 --tag area=billing
+rooz set myworkspace --tag area=          # an empty value removes the tag
+```
+
+* Every container of the workspace has one file per tag in `/run/rooz/tags`, named by the key and
+  holding the value as it is, with no trailing newline: `cat /run/rooz/tags/issue`. The directory is
+  read-only and follows every `rooz set`, so long-lived processes (a multiplexer's panes) read the
+  current value.
+* Sessions started by `rooz enter` and `rooz exec` also get `ROOZ_TAG_<KEY>` (`ROOZ_TAG_ISSUE`). An
+  environment is fixed when a process starts: one already running keeps the values it started with.
+  `env` keys with this prefix are refused.
+* `rooz status` and `rooz list --json` show them.
+* A key is lowercase letters, digits and underscores, starting with a letter, at most 32 characters.
+  A value is at most 256 characters without control characters. A workspace takes 32 tags.
+* Tags are not for secrets: everything in the workspace and everyone with engine access reads them.
+  Text copied from third parties (an issue title) is untrusted input to whatever reads it.
+* A workspace created before rooz had tags gets the files after `rooz update`.
+
 ## Image
 
 Default: rooz's helper image, `ghcr.io/queil/joey:<version>-tools` pinned by digest (Alpine with

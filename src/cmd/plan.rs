@@ -197,7 +197,8 @@ impl<'a> WorkspaceApi<'a> {
                     // the stored config is kept: the rebuild reads it
                     let role = v.labels.get(crate::util::labels::ROLE).map(String::as_str);
                     if role == Some(crate::util::labels::WORKSPACE_CONFIG_ROLE)
-                        || role == Some(crate::util::labels::DESCRIPTION_ROLE)
+                        || role == Some(crate::util::labels::SETTINGS_ROLE)
+                        || role == Some(crate::util::labels::TAGS_ROLE)
                     {
                         continue;
                     }
