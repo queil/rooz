@@ -486,6 +486,21 @@ fn read_pty_until(master: i32, needle: &str, secs: u64) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
+fn wait_exit(child: &mut std::process::Child, master: i32) {
+    for _ in 0..300 {
+        if child.try_wait().unwrap().is_some() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    panic!(
+        "rooz enter did not end after the shell exited, pty output:\n{}",
+        read_pty_until(master, "\0", 1)
+    );
+}
+
 fn set_pty_size(fd: i32, rows: u16, cols: u16) {
     let size = libc::winsize {
         ws_row: rows,
@@ -593,7 +608,7 @@ async fn enter_follows_terminal_resize() {
     );
 
     write("exit\n");
-    let _ = child.wait();
+    wait_exit(&mut child, master);
     unsafe { libc::close(master) };
 
     env.rooz().args(["rm", &key, "--force"]).assert().success();
@@ -710,7 +725,7 @@ async fn a_dropped_session_is_hung_up_on_reconnect() {
     );
 
     write("exit\n");
-    let _ = child.wait();
+    wait_exit(&mut child, master);
     unsafe { libc::close(master) };
 
     env.rooz().args(["rm", &key, "--force"]).assert().success();
@@ -751,7 +766,7 @@ async fn enter_starts_its_container_first_and_the_rest_in_the_background() {
             }
         }
         write("exit\n");
-        let _ = child.wait();
+        wait_exit(&mut child, master);
         unsafe { libc::close(master) };
         out
     };

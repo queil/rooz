@@ -287,7 +287,8 @@ impl<'a> WorkspaceApi<'a> {
                             .await
                             .map_err(AnyError::from)
                         {
-                            Ok(now) => now.is_none() || now != since,
+                            Ok(None) => true,
+                            Ok(now) => since.is_some() && now != since,
                             Err(e) if is_gone(&e) => {
                                 return Err(gone(workspace_key, container_name));
                             }

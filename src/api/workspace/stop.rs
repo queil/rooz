@@ -1,4 +1,7 @@
+use std::time::Duration;
+
 use colored::Colorize;
+use tokio::time::timeout;
 
 use crate::{api::WorkspaceApi, model::types::AnyError, util::labels::Labels};
 
@@ -18,11 +21,12 @@ impl<'a> WorkspaceApi<'a> {
         end_sessions: bool,
     ) -> Result<(), AnyError> {
         for c in self.api.container.get_running(labels).await? {
-            if end_sessions
-                && let Some(id) = c.id.as_deref()
-                && let Err(e) = self.api.exec.hang_up_all(id).await
-            {
-                log::debug!("Could not hang up sessions: {}", e);
+            if end_sessions && let Some(id) = c.id.as_deref() {
+                match timeout(Duration::from_secs(10), self.api.exec.hang_up_all(id)).await {
+                    Ok(Ok(())) => (),
+                    Ok(Err(e)) => log::debug!("Could not hang up sessions: {}", e),
+                    Err(_) => log::debug!("Timed out hanging up sessions"),
+                }
             }
             print!(
                 "Stopping container: {} ... ",
