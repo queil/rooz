@@ -801,3 +801,62 @@ async fn enter_starts_its_container_first_and_the_rest_in_the_background() {
 
     cleanup(&env, &key, &cfg_path);
 }
+
+#[tokio::test]
+async fn a_session_outlives_its_container_stopping() {
+    let Some(env) = TestEnv::from_env() else {
+        return;
+    };
+    let key = unique_key("int-stop");
+
+    env.rooz()
+        .args(["system", "init", "--force"])
+        .assert()
+        .success();
+    env.rooz()
+        .args(["new", &key, "--image", "alpine:latest"])
+        .assert()
+        .success();
+
+    let (mut child, master) = enter_in_pty(&env.docker_host, &key, 24, 80);
+    let write = |s: &str| unsafe {
+        libc::write(master, s.as_ptr().cast(), s.len());
+    };
+    let answered = |marker: &str| {
+        let mut out = String::new();
+        for _ in 0..30 {
+            write(&format!("echo {}-$((40+2))\n", marker));
+            out.push_str(&read_pty_until(master, &format!("{}-42", marker), 2));
+            if out.contains(&format!("{}-42", marker)) {
+                return true;
+            }
+        }
+        false
+    };
+
+    assert!(answered("first"), "the first session never answered");
+
+    env.rooz().args(["stop", &key]).assert().success();
+    assert!(
+        answered("stopped"),
+        "rooz did not reconnect after its container stopped"
+    );
+
+    env.rooz().args(["restart", &key]).assert().success();
+    assert!(
+        answered("restarted"),
+        "rooz did not reconnect after its container restarted"
+    );
+    assert_eq!(enter_sessions(&env, &key).len(), 1);
+
+    write("exit\n");
+    let status = child.wait().unwrap();
+    unsafe { libc::close(master) };
+    assert!(
+        status.success(),
+        "a shell exit ends the session: {}",
+        status
+    );
+
+    env.rooz().args(["rm", &key, "--force"]).assert().success();
+}

@@ -185,7 +185,7 @@ impl<'a> ExecApi<'a> {
         }
     }
 
-    async fn start_tty(&self, exec_id: &str) -> Result<(), AnyError> {
+    async fn start_tty(&self, exec_id: &str) -> Result<i64, AnyError> {
         let mut winch = signal(SignalKind::window_change())?;
         if let StartExecResults::Attached { output, mut input } = self.start_exec(exec_id).await? {
             let exec_state = self.client.inspect_exec(exec_id).await?;
@@ -247,7 +247,7 @@ impl<'a> ExecApi<'a> {
                     drop(raw_mode);
                     // an exec still running once its stream ended was dropped, not exited
                     // if this fails the calling code loops retrying to connect to the session
-                    self.ensure_ended(exec_id).await?;
+                    return self.ensure_ended(exec_id).await;
                 }
 
                 ExecInspectResponse {
@@ -268,13 +268,14 @@ impl<'a> ExecApi<'a> {
                 }
             };
         }
-        Ok(())
+        Ok(0)
     }
 
-    async fn ensure_ended(&self, exec_id: &str) -> Result<(), AnyError> {
+    async fn ensure_ended(&self, exec_id: &str) -> Result<i64, AnyError> {
         for _ in 0..10 {
-            if self.client.inspect_exec(exec_id).await?.running != Some(true) {
-                return Ok(());
+            let inspect = self.client.inspect_exec(exec_id).await?;
+            if inspect.running != Some(true) {
+                return Ok(inspect.exit_code.unwrap_or_default());
             }
             sleep(Duration::from_millis(100)).await;
         }
@@ -409,7 +410,7 @@ impl<'a> ExecApi<'a> {
         user: Option<&str>,
         cmd: Option<Vec<&str>>,
         session: Option<&str>,
-    ) -> Result<(), AnyError> {
+    ) -> Result<i64, AnyError> {
         let marker = session.map(|s| format!("{}={}", SESSION_ENV, s));
         let exec_id = self
             .create_exec_with_env(

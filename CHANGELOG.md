@@ -8,6 +8,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases before 0.159.0 predate this
 file - see the git history.
 
+## [Unreleased]
+
+### Fixed
+
+- `rooz enter` no longer ends, silently and with exit code 0, when its container is stopped, killed
+  or restarted under the session: it starts the container again and reconnects, as it does after a
+  lost connection. It ends with an error when the container was removed or recreated.
+- A failure while preparing a reconnected session (the user account, mount ownership) is retried
+  instead of ending `rooz enter`; on the first connection it is still reported.
+
 ## [0.182.0] - 2027-01-01
 
 ### Changed
