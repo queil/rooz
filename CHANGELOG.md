@@ -8,7 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases before 0.159.0 predate this
 file - see the git history.
 
-## [Unreleased]
+## [0.184.0] - 2027-01-02
 
 ### Added
 
@@ -29,6 +29,12 @@ file - see the git history.
 
 - `env` keys starting with `ROOZ_TAG_` are refused: the names carry the tags.
 - `rooz list` and `rooz status` print control characters in a description as spaces.
+
+### Fixed
+
+- `rooz enter` ends with "no longer exists" only when the container it entered is gone: a 404 for
+  anything else while reconnecting (its port forwarder, say) is retried.
+- `rooz enter` logs, at debug level, why each session ended (`RUST_LOG=debug`).
 
 ## [0.183.0] - 2027-01-02
 
