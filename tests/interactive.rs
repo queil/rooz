@@ -836,10 +836,16 @@ async fn a_session_outlives_its_container_stopping() {
 
     assert!(answered("first"), "the first session never answered");
 
-    env.rooz().args(["stop", &key]).assert().success();
+    env.docker
+        .kill_container(
+            &key,
+            None::<bollard::query_parameters::KillContainerOptions>,
+        )
+        .await
+        .unwrap();
     assert!(
-        answered("stopped"),
-        "rooz did not reconnect after its container stopped"
+        answered("killed"),
+        "rooz did not reconnect after its container was killed"
     );
 
     env.rooz().args(["restart", &key]).assert().success();
@@ -849,13 +855,26 @@ async fn a_session_outlives_its_container_stopping() {
     );
     assert_eq!(enter_sessions(&env, &key).len(), 1);
 
-    write("exit\n");
-    let status = child.wait().unwrap();
+    env.rooz().args(["stop", &key]).assert().success();
+    let mut status = None;
+    for _ in 0..100 {
+        status = child.try_wait().unwrap();
+        if status.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    if status.is_none() {
+        let _ = child.kill();
+    }
     unsafe { libc::close(master) };
+    assert!(status.is_some(), "rooz stop did not end the session");
     assert!(
-        status.success(),
-        "a shell exit ends the session: {}",
-        status
+        env.workspace_container_states(&key)
+            .await
+            .iter()
+            .all(|s| *s != bollard_stubs::models::ContainerSummaryStateEnum::RUNNING),
+        "the ended session started its container again"
     );
 
     env.rooz().args(["rm", &key, "--force"]).assert().success();

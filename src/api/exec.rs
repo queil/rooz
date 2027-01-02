@@ -166,6 +166,25 @@ async fn resize_tty(client: &Docker, exec_id: &str) {
     }
 }
 
+pub const HUNG_UP: i64 = 129;
+
+fn hang_up_script(ids: &str) -> String {
+    format!(
+        r#"for d in /proc/[0-9]*; do
+  p=${{d#/proc/}}
+  tr '\0' '\n' 2>/dev/null < "$d/environ" | grep -qxE '{env}=({ids})' || continue
+  s=$(sed 's/^.*) //' "$d/stat" 2>/dev/null) || continue
+  set -- $s
+  [ "$2" = 0 ] && [ "$4" = "$p" ] || continue
+  live=1
+  [ "$6" -gt 0 ] && kill -s HUP "-$6" 2>/dev/null
+  kill -s HUP "$p" 2>/dev/null
+done"#,
+        env = SESSION_ENV,
+        ids = ids,
+    )
+}
+
 impl<'a> ExecApi<'a> {
     async fn handle_output<S>(&self, mut output: S)
     where
@@ -433,20 +452,7 @@ impl<'a> ExecApi<'a> {
         user: Option<&str>,
         sessions: &[String],
     ) -> Result<(), AnyError> {
-        let script = format!(
-            r#"for d in /proc/[0-9]*; do
-  p=${{d#/proc/}}
-  tr '\0' '\n' 2>/dev/null < "$d/environ" | grep -qxE '{env}=({ids})' || continue
-  s=$(sed 's/^.*) //' "$d/stat" 2>/dev/null) || continue
-  set -- $s
-  [ "$2" = 0 ] && [ "$4" = "$p" ] || continue
-  [ "$6" -gt 0 ] && kill -s HUP "-$6" 2>/dev/null
-  kill -s HUP "$p" 2>/dev/null
-done
-true"#,
-            env = SESSION_ENV,
-            ids = sessions.join("|"),
-        );
+        let script = format!("{}\ntrue", hang_up_script(&sessions.join("|")));
         self.run(
             "hang-up",
             container_id,
@@ -454,6 +460,34 @@ true"#,
             Some(vec!["sh", "-c", &script]),
         )
         .await
+    }
+
+    pub async fn hang_up_all(&self, container_id: &str) -> Result<(), AnyError> {
+        let script = format!(
+            r#"n=0
+while :; do
+  live=
+{hang_up}
+  [ -n "$live" ] || break
+  any=1
+  n=$((n+1))
+  [ "$n" -lt 20 ] || break
+  sleep 0.1
+done
+[ -z "$any" ] || sleep 0.3
+true"#,
+            hang_up = hang_up_script(".+"),
+        );
+        for user in [None, Some(constants::ROOT_UID)] {
+            self.run(
+                "hang-up",
+                container_id,
+                user,
+                Some(vec!["sh", "-c", &script]),
+            )
+            .await?;
+        }
+        Ok(())
     }
 
     // `tty`, and the command's exit code once it is done

@@ -13,7 +13,10 @@ use crossterm::{
 };
 
 use crate::{
-    api::{WorkspaceApi, exec::ExecExit},
+    api::{
+        WorkspaceApi,
+        exec::{ExecExit, HUNG_UP},
+    },
     config::{config::ConfigType, runtime::RuntimeConfig},
     constants::{self},
     model::types::AnyError,
@@ -275,7 +278,7 @@ impl<'a> WorkspaceApi<'a> {
                 let exited = code.is_some();
                 let signalled = code.is_some_and(|c| c >= 128);
                 let mut stopped = false;
-                if exited {
+                if exited && code != Some(HUNG_UP) {
                     for _ in 0..10 {
                         stopped = match self
                             .api
